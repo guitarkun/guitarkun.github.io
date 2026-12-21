@@ -2,8 +2,23 @@
 body,h1 {margin:0}
 body {color:white;background:#3766ad;font:700 16px/1.15 Arial,"Helvetica Neue",sans-serif}
 main {height:100vh;height:100dvh;position:relative;isolation:isolate;overflow:hidden;user-select:none;touch-action:pinch-zoom;--size:min(70vw,109vh);--size:min(70vw,109dvh)}
-.sky {position:absolute;width:100%;height:100%;inset:0;object-fit:cover;object-position:50% 63%;z-index:-3}
-main::after {content:'';position:absolute;inset:69% 0 0;z-index:-2;background:linear-gradient(transparent,rgba(9,15,52,.42));pointer-events:none}
+.sky {
+  --blur:clamp(2.8px,.55vmin,7px);
+  /* Extend the photo beyond the viewport so the blur never exposes a border. */
+  --bleed:calc(3 * var(--blur));
+  position:absolute;inset:calc(-1 * var(--bleed));z-index:-3;
+  width:calc(100% + 2 * var(--bleed));height:calc(100% + 2 * var(--bleed));
+  object-fit:cover;object-position:50% 63%;
+  filter:blur(var(--blur)) contrast(.9) brightness(1.07) saturate(.94)
+}
+main::after {
+  content:'';position:absolute;inset:0;z-index:-2;pointer-events:none;
+  background:
+    linear-gradient(transparent 72%,rgba(27,25,72,.36)),
+    radial-gradient(ellipse 48% 26% at 50% 68%,rgba(255,239,247,.32),transparent),
+    radial-gradient(ellipse 65% 60% at 8% 46%,rgba(255,224,221,.20),transparent),
+    linear-gradient(180deg,rgba(210,221,255,.04),rgba(255,225,242,.13) 60%,transparent 95%)
+}
 .defs {position:absolute}
 h1 {position:absolute;left:50%;top:max(6%,env(safe-area-inset-top));width:min(28vw,40vh);transform:translateX(-50%);filter:drop-shadow(0 2px 7px #13276421)}
 h1 img {display:block;width:100%;height:auto;filter:url(#whiteInk)}
@@ -19,12 +34,12 @@ button:focus-visible,a:focus-visible {outline:3px solid white;outline-offset:4px
 #still,canvas {position:absolute;inset:0;width:100%;height:100%;pointer-events:none}
 #still {object-fit:contain}
 #play {position:absolute;inset:20% 5% 13%;pointer-events:auto;border-radius:40%;touch-action:pinch-zoom}
-#shade {position:absolute;top:79%;left:46%;width:calc(var(--size) * .59);height:4.6%;transform:translate(-50%,-50%);background:radial-gradient(ellipse closest-side,#16153385,transparent),radial-gradient(ellipse 35% 48% at 37% 50%,#21163266,transparent);filter:blur(5px);mix-blend-mode:multiply}
+#shade {position:absolute;top:79%;left:46%;width:calc(var(--size) * .59);height:4.6%;transform:translate(-50%,-50%);background:radial-gradient(ellipse closest-side,#27224370,transparent),radial-gradient(ellipse 35% 48% at 37% 50%,#30234250,transparent);filter:blur(clamp(6px,1.1vmin,15px));mix-blend-mode:multiply}
 nav {position:absolute;bottom:max(6%,env(safe-area-inset-bottom));left:50%;transform:translateX(-50%);display:flex;gap:clamp(2rem,4.6vw,6rem);align-items:center}
-a {display:flex;align-items:center;justify-content:center;min-width:44px;min-height:48px;gap:.58em;text-decoration:none;font-size:clamp(1.05rem,1.45vw,1.5rem);letter-spacing:-.035em;filter:drop-shadow(0 1px 4px #15183677);transition:transform .25s cubic-bezier(.2,1,.35,1)}
-a svg {height:1.27em;width:1.27em;fill:currentColor}
-a svg.yt {width:1.65em}
-.visually-hidden {position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%)}
+nav a {display:flex;align-items:center;justify-content:center;width:52px;height:48px;text-decoration:none;font-size:clamp(1.8rem,2.4vw,2.4rem);filter:drop-shadow(0 2px 5px #15183666);transition:transform .25s cubic-bezier(.2,1,.35,1)}
+nav svg {height:1em;width:1em;fill:currentColor}
+nav svg.yt {width:1.33em}
+nav span,.visually-hidden {position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%)}
 @media(hover:hover) {a:hover {transform:translateY(-5px) scale(1.055)}}
 @media(max-aspect-ratio: 6/5) {
  main {--size:86vw}
@@ -42,9 +57,8 @@ a svg.yt {width:1.65em}
 }
 @media(max-width:760px),(max-aspect-ratio:4/5) {
  nav {gap:clamp(.9rem,8vw,4rem)}
- a span,#sound span {position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%)}
- a svg {height:1.64rem;width:1.64rem}
- a svg.yt {width:2rem}
+ #sound span {position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%)}
+ nav a {width:48px;font-size:2rem}
  #sound {width:46px;justify-content:center}
 }
 @media(max-height:480px) and (orientation:landscape) {
