@@ -20,7 +20,7 @@
           const bound=vertical?y:x, max=(vertical?h:w)-1-bound;
           for(let k=1;k<weights.length;k++) {
             const a=p-4*step*(bound<k?bound:k), z=p+4*step*(max<k?max:k);
-            // Avoid pulling the sharp mailbox into the distant scenery.
+            // Avoid pulling the sharp crossing stripes into the distant scenery.
             const u=depth[a]===0 && d>48 ? 0 : weights[k];
             const v=depth[z]===0 && d>48 ? 0 : weights[k];
             r+=u*src[a]+v*src[z];
@@ -44,66 +44,55 @@
     return;
   }
 
-  // The coordinates belong to each photograph, before object-fit or screen cropping.
+  // Source coordinates before viewport cropping. Each facade keeps its own
+  // distance, including the 109 tower behind the avenue and the nearer tree.
   const wide = {
-    horizon: 683, focus: 752, center: 844,
-    skyline: [[0,372],[125,369],[197,493],[177,496],[177,547],[262,511],
-      [344,538],[444,538],[465,580],[545,580],[570,638],[666,628],[788,665],
-      [844,682],[998,644],[1064,640],[1168,607],[1182,580],[1250,581],
-      [1320,562],[1362,588],[1414,564],[1494,575],[1494,516],[1472,515],
-      [1524,413],[1672,415]],
-    post: [[1411,714],[1411,672],[1419,662],[1419,654],[1430,654],
-      [1433,662],[1504,662],[1515,670],[1516,714],[1499,714],[1477,740],
-      [1477,839],[1456,839],[1456,740],[1434,714]]
+    width:1672, height:941, sigma:3.9, horizon:802, focus:886,
+    planes:[
+      [214,[[410,590],[492,584],[504,519],[540,514],[568,522],[560,581],[590,586],[650,666],[696,655],[701,818],[407,818]]],
+      [179,[[640,806],[669,543],[692,477],[748,489],[748,548],[845,504],[873,523],[893,513],[897,423],[979,415],[990,500],[1000,508],[1020,635],[1047,635],[1043,533],[1123,525],[1145,834],[657,832]]],
+      [126,[[1086,231],[1226,123],[1344,65],[1456,106],[1496,206],[1541,226],[1593,357],[1672,336],[1672,869],[1120,844]]],
+      [121,[[0,63],[255,125],[331,143],[403,176],[506,261],[477,412],[430,816],[0,837]]],
+      [74,[[0,506],[171,411],[273,431],[347,465],[419,576],[352,712],[225,753],[133,833],[0,833]]],
+      [47,[[0,342],[39,342],[114,414],[80,452],[0,395]]]
+    ]
   };
   const tall = {
-    horizon: 1250, focus: 1330, center: 428,
-    skyline: [[0,1061],[70,1059],[110,1136],[98,1137],[98,1173],[150,1150],
-      [175,1164],[238,1164],[250,1189],[292,1189],[308,1224],[351,1218],
-      [428,1250],[520,1218],[574,1206],[580,1189],[615,1189],[651,1179],
-      [688,1193],[705,1181],[753,1186],[753,1148],[742,1148],[770,1083],[862,1084]],
-    post: [[713,1270],[713,1241],[717,1237],[717,1231],[724,1231],
-      [725,1237],[774,1237],[780,1242],[781,1270],[770,1270],[756,1287],
-      [756,1350],[742,1350],[742,1287],[728,1270]]
+    width:863, height:1823, sigma:2.7, horizon:1225, focus:1370,
+    planes:[
+      [212,[[211,1104],[250,1100],[257,1080],[293,1081],[290,1117],[350,1154],[363,1240],[214,1240]]],
+      [173,[[329,1237],[344,1094],[355,1054],[389,1061],[388,1090],[436,1072],[460,1074],[459,1027],[504,1021],[509,1066],[522,1130],[534,1126],[533,1081],[579,1080],[584,1248]]],
+      [123,[[557,920],[616,877],[688,839],[747,859],[768,905],[797,920],[825,994],[863,978],[863,1262],[576,1251]]],
+      [119,[[0,830],[126,860],[198,888],[250,944],[217,1231],[0,1244]]],
+      [74,[[0,1054],[90,1023],[162,1042],[213,1104],[179,1175],[91,1236],[0,1240]]],
+      [47,[[0,965],[61,1024],[42,1047],[0,1013]]]
+    ]
   };
 
   function depthMap(ctx,w,h,scene) {
-    const {horizon,center,focus,skyline,post}=scene;
-    function polygon(points,color) {
+    const {horizon,focus,planes}=scene;
+    ctx.save();
+    ctx.scale(w/scene.width,h/scene.height);
+    ctx.fillStyle='#fff';
+    ctx.fillRect(0,0,scene.width,scene.height);
+    if ('filter' in ctx) ctx.filter=w>1000?'blur(6px)':'blur(4px)';
+    for (const [distance,outline] of planes) {
       ctx.beginPath();
-      for (const [x,y] of points) ctx.lineTo(x,y);
+      for(const [x,y] of outline) ctx.lineTo(x,y);
       ctx.closePath();
-      ctx.fillStyle=color;
+      ctx.fillStyle='rgb('+distance+',0,0)';
       ctx.fill();
     }
-    // The projected spacing of the houses shrinks with distance. Keep the
-    // depth of the nearest porch, its roof and the fence behind the post close.
-    ctx.fillStyle='#fff';
-    ctx.fillRect(0,0,w,h);
-    const facades=ctx.createLinearGradient(0,0,w,0);
-    const stops=[[0,236],[.11,220],[.3,189],[.5,147],[.71,115],[.83,89],[1,83]];
-    for (const [offset,value] of stops) {
-      const color='rgb('+value+',0,0)';
-      facades.addColorStop((center-center*offset)/w,color);
-      facades.addColorStop((center+(w-center)*offset)/w,color);
-    }
-    // Feather the depth boundary above the roofs, never the photograph itself.
-    if ('filter' in ctx) ctx.filter='blur(5px)';
-    polygon([[-24,skyline[0][1]],...skyline,[w+24,skyline[skyline.length-1][1]],[w+24,h],[-24,h]],facades);
     if ('filter' in ctx) ctx.filter='none';
-
-    // The road and sidewalks share a ground plane. At and in front of the
-    // focal distance the kernel is exactly one pixel (the original sample).
     const road=ctx.createLinearGradient(0,horizon,0,focus);
-    road.addColorStop(0,'rgb(236,0,0)');
-    road.addColorStop(.35,'rgb(139,0,0)');
-    road.addColorStop(.75,'rgb(50,0,0)');
+    road.addColorStop(0,'rgb(222,0,0)');
+    road.addColorStop(.4,'rgb(116,0,0)');
+    road.addColorStop(.76,'rgb(39,0,0)');
     road.addColorStop(1,'black');
     ctx.globalCompositeOperation='darken';
     ctx.fillStyle=road;
-    ctx.fillRect(0,horizon,w,h-horizon);
-    ctx.globalCompositeOperation='source-over';
-    polygon(post,'black');
+    ctx.fillRect(0,horizon,scene.width,scene.height-horizon);
+    ctx.restore();
     return ctx.getImageData(0,0,w,h).data;
   }
 
@@ -124,8 +113,9 @@
     const ctx=source.getContext('2d',{willReadFrequently:true});
     ctx.drawImage(img,0,0);
     const image=ctx.getImageData(0,0,w,h);
-    const depth=depthMap(ctx,w,h,h>w?tall:wide);
-    const sigma=h>w?2.65:3.35;
+    const scene=h>w?tall:wide;
+    const depth=depthMap(ctx,w,h,scene);
+    const sigma=scene.sigma;
     function show(result) {
       if(current!==src || img.currentSrc!==src) return;
       backdrop.width=w; backdrop.height=h;

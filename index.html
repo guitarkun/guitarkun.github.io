@@ -6,7 +6,7 @@
 <title>ギターの妖精 ギターくん</title>
 <meta name="description" content="ギターの妖精 ギターくんのYouTube、TikTok、Instagram、X。">
 <meta name="theme-color" content="#3865aa">
-<link rel="stylesheet" href="scene.css?v=lens1">
+<link rel="stylesheet" href="scene.css?v=shibuya1">
 <link rel="preload" href="Guitarkun_v02.glb" as="fetch" crossorigin>
 </head>
 <body>
@@ -14,19 +14,19 @@
   <defs>
     <filter id="lens" color-interpolation-filters="sRGB" x="0" y="0" width="100%" height="100%">
       <!-- Retain a sharp core, plus a short diffusion lobe around fine details. -->
-      <feGaussianBlur in="SourceGraphic" stdDeviation="1.35" edgeMode="duplicate" result="soft"/>
+      <feGaussianBlur in="SourceGraphic" stdDeviation="1.18" edgeMode="duplicate" result="soft"/>
       <feComposite in="SourceGraphic" in2="soft" operator="arithmetic" k2=".64" k3=".36" result="detail"/>
       <!-- Isolate bright light before scattering it. The darker areas receive less flare. -->
       <feColorMatrix in="soft" type="matrix" values="
-        .34 .95 .11 0 -.87
-        .26 .75 .09 0 -.69
-        .22 .62 .08 0 -.57
+        .34 .95 .11 0 -.91
+        .26 .75 .09 0 -.72
+        .22 .62 .08 0 -.60
         0   0   0   1  0" result="light"/>
-      <feGaussianBlur in="light" stdDeviation="16" edgeMode="duplicate" result="halo"/>
-      <feComposite in="halo" in2="detail" operator="arithmetic" k1=".82" k2=".21" result="scatter"/>
+      <feGaussianBlur in="light" stdDeviation="19" edgeMode="duplicate" result="halo"/>
+      <feComposite in="halo" in2="detail" operator="arithmetic" k1=".79" k2=".22" result="scatter"/>
       <feBlend in="scatter" in2="detail" mode="screen" result="exposed"/>
       <feColorMatrix in="exposed" type="matrix" values="
-        1.035 -.012 -.012 0 .018
+        1.019 -.012 -.012 0 .022
         -.012 1.018 -.018 0 .009
         -.028 -.012  .966 0 .053
          0     0     0    1 0"/>
@@ -35,8 +35,8 @@
 </svg>
 <main>
   <picture aria-hidden="true">
-    <source media="(max-aspect-ratio: 4/5)" srcset="dream-tall.png">
-    <img class="sky" src="dream.png" alt="" fetchpriority="high" draggable="false">
+    <source media="(max-aspect-ratio: 11/10)" srcset="shibuya-tall.webp">
+    <img class="sky" src="shibuya.webp" alt="" fetchpriority="high" draggable="false">
   </picture>
   <svg width="0" height="0" class="defs" aria-hidden="true"><defs>
     <filter id="whiteInk" color-interpolation-filters="sRGB"><feColorMatrix type="matrix" values="0 0 0 0 1 0 0 0 0 1 0 0 0 0 1 -0.4 -0.4 -0.4 0 1.14"/></filter>
@@ -104,6 +104,6 @@
 <script src="guitar-amp.js"></script>
 <script src="tone-panel.js"></script>
 <script src="scene.js"></script>
-<script src="focus.js?v=optical2"></script>
+<script src="focus.js?v=shibuya1"></script>
 </body>
 </html>
