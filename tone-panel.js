@@ -3,6 +3,8 @@ const ToneRig=(()=>{
   const $=id=>document.getElementById(id);
   const panel=$('tone-panel'),brand=$('brand'),close=$('tone-close');
   const check=$('nam-on'),message=$('nam-status'),copy=$('tone-copy'),text=$('tone-text');
+  const english=document.documentElement.lang==='en';
+  const labels={input:'Input',output:'Output',low:'Bass',mid:'Mid',high:'Treble'};
   const key='guitarkun.az-cleanod.v1';
   const initial={input:-7.5,output:11,low:-5,mid:.5,high:12};
   let saved={};
@@ -13,7 +15,7 @@ const ToneRig=(()=>{
   const report=value=>{message.textContent=value};
   function store(){
     try{localStorage.setItem(key,JSON.stringify({on,values}))}
-    catch{report('ブラウザに設定を保存できませんでした。')}
+    catch{report(english?'Could not save settings in this browser.':'ブラウザに設定を保存できませんでした。')}
   }
   function db(n){return (n>0?'+':'')+n+' dB'}
   function render(){
@@ -25,10 +27,11 @@ const ToneRig=(()=>{
       input.style.setProperty('--pct',100*(n-input.min)/(input.max-input.min)+'%');
     }
     text.hidden=true;
-    copy.textContent='設定をコピー';
+    copy.textContent=english?'Copy settings':'設定をコピー';
   }
-  for(const {key,label,min,max} of GuitarAmp.controls){
+  for(const {key,label:originalLabel,min,max} of GuitarAmp.controls){
     if(key==='blend')continue;
+    const label=english?labels[key]:originalLabel;
     const row=document.createElement('label'),caption=document.createElement('span');
     const input=document.createElement('input'),out=document.createElement('output');
     row.className='fader';caption.textContent=label;input.type='range';
@@ -47,7 +50,7 @@ const ToneRig=(()=>{
     connected=true;
   }
   async function start(){
-    report('AZ_CleanOD を読み込み中…');
+    report(english?'Loading AZ_CleanOD…':'AZ_CleanOD を読み込み中…');
     try{
       const r=await fetch('az-cleanod.json');
       if(!r.ok)throw Error('AZ_CleanOD を読み込めませんでした。');
@@ -55,12 +58,12 @@ const ToneRig=(()=>{
       GuitarAmp.install('nam',node,on);loaded=true;
       node.onprocessorerror=()=>{
         loaded=false;on=false;GuitarAmp.install('nam',null,false);render();
-        report('NAMを停止しました。オンにすると読み直します。');
+        report(english?'NAM stopped. Turn it on to reload.':'NAMを停止しました。オンにすると読み直します。');
       };
       report('');
     }catch(err){
       on=false;render();
-      report((err.message||'NAMを起動できませんでした。')+' クリーン音で再生します。');
+      report(english?'Could not start NAM. Using the clean guitar sound.':(err.message||'NAMを起動できませんでした。')+' クリーン音で再生します。');
     }finally{loading=null}
   }
   async function ready(){
@@ -81,11 +84,11 @@ const ToneRig=(()=>{
     const lines=['AZ_CleanOD  '+(on?'ON':'OFF'),...sliders.map(s=>s.label+' '+db(values[s.key]))];
     text.value=lines.join('\n');
     try{
-      await navigator.clipboard.writeText(text.value);copy.textContent='コピー済み';
+      await navigator.clipboard.writeText(text.value);copy.textContent=english?'Copied':'コピー済み';
     }catch{text.hidden=false;text.focus();text.select()}
   };
   $('nam-test').onclick=async()=>{
-    try{await pluck.preview()}catch{report('試聴できませんでした。もう一度お試しください。')}
+    try{await pluck.preview()}catch{report(english?'Could not play the preview. Please try again.':'試聴できませんでした。もう一度お試しください。')}
   };
   let taps=0;
   function open(visible){

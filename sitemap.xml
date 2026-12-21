@@ -10,4 +10,13 @@
       <image:loc>https://guitarkun.github.io/mark.webp</image:loc>
     </image:image>
   </url>
+  <url>
+    <loc>https://guitarkun.github.io/en.html</loc>
+    <image:image>
+      <image:loc>https://guitarkun.github.io/still.png</image:loc>
+    </image:image>
+    <image:image>
+      <image:loc>https://guitarkun.github.io/mark.webp</image:loc>
+    </image:image>
+  </url>
 </urlset>

@@ -91,7 +91,10 @@ const pluck=(()=>{
   function status(on){
     active=on;
     sound.setAttribute('aria-pressed',String(on));
-    sound.setAttribute('aria-label',on?'ギターの音をオフにする':'ギターの音をオンにする');
+    const label=document.documentElement.lang==='en'
+      ? (on?'Turn guitar sound off':'Turn guitar sound on')
+      : (on?'ギターの音をオフにする':'ギターの音をオンにする');
+    sound.setAttribute('aria-label',label);
     sound.querySelector('b').textContent=on?'ON':'OFF';
 
   }
