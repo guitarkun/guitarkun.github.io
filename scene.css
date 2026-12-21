@@ -9,20 +9,20 @@ body::before,body::after {
 }
 body::before {
   background:
-    radial-gradient(ellipse 57% 70% at 82% 23%,rgba(255,217,174,.105),transparent 80%),
+    radial-gradient(ellipse 57% 70% at 82% 23%,rgba(255,217,174,.13),transparent 80%),
     radial-gradient(ellipse 73% 74% at 50% 46%,transparent 44%,rgba(39,29,66,.08) 76%,rgba(27,21,54,.23) 100%)
 }
 body::after {
   /* Static, monochrome grain sits on the film plane, after the optical blur. */
   background-image:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='192' height='192'%3E%3Cfilter id='g' x='0' y='0' width='100%25' height='100%25' color-interpolation-filters='sRGB'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='.78' numOctaves='3' stitchTiles='stitch'/%3E%3CfeColorMatrix values='1.7 0 0 0 -.35 1.7 0 0 0 -.35 1.7 0 0 0 -.35 0 0 0 0 1'/%3E%3C/filter%3E%3Cpath fill='%23808080' filter='url(%23g)' d='M0 0H192V192H0Z'/%3E%3C/svg%3E");
-  mix-blend-mode:overlay;opacity:.092
+  mix-blend-mode:overlay;opacity:.068
 }
 main {height:100vh;height:100dvh;position:relative;isolation:isolate;overflow:hidden;user-select:none;touch-action:pinch-zoom;--size:min(70vw,109vh);--size:min(70vw,109dvh)}
 
 .sky {
   position:absolute;inset:0;z-index:-3;width:100%;height:100%;
   object-fit:cover;object-position:50% 100%;
-  filter:contrast(.93) brightness(.99) saturate(.89)
+  filter:contrast(.9) brightness(.985) saturate(.84)
 }
 main::after {
   content:'';position:absolute;inset:0;z-index:-2;pointer-events:none;
@@ -37,11 +37,12 @@ main::after {
  .sky {object-position:50% 60%}
 }
 @media(max-aspect-ratio:4/5){
- .sky {width:125%;height:125%;inset:-14% auto auto -12.5%;object-position:50% 60%}
+ .sky {width:125%;height:125%;inset:-18.4% auto auto -12.5%;object-position:50% 60%}
  main::after {
    background:
-     linear-gradient(transparent 71%,rgba(21,26,59,.15) 78%,rgba(17,23,54,.54) 91%,rgba(15,19,46,.37)),
-     radial-gradient(ellipse 66% 33% at 41% 64%,rgba(255,218,232,.16),transparent)
+     linear-gradient(transparent 69%,rgba(21,26,59,.15) 77%,rgba(17,23,54,.57) 91%,rgba(15,19,46,.39)),
+     radial-gradient(ellipse 68% 25% at 55% 52%,rgba(58,53,103,.23),transparent),
+     radial-gradient(ellipse 66% 27% at 41% 65%,rgba(255,218,232,.105),transparent)
  }
 }
 .defs {position:absolute}
@@ -77,9 +78,11 @@ nav span,.visually-hidden {position:absolute;width:1px;height:1px;overflow:hidde
  h1 {top:9%;width:36vw}
 }
 @media(max-aspect-ratio:4/5) {
- main {--size:102vw;--ground:76%}
- h1 {width:57vw;top:13%}
- #shade {height:4.5%}
+ /* Shift the street, shadow and subject together to keep the hover height. */
+ main {--size:93vw;--ground:71.6%;--rest:51.6%}
+ h1 {width:58.5vw;top:15.5%}
+ #stage {left:51.5%}
+ #shade {left:46.5%;height:4.5%}
  nav {bottom:max(8%,env(safe-area-inset-bottom))}
 }
 @media(max-width:760px),(max-aspect-ratio:4/5) {
