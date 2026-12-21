@@ -6,10 +6,33 @@
 <title>ギターの妖精 ギターくん</title>
 <meta name="description" content="ギターの妖精 ギターくんのYouTube、TikTok、Instagram、X。">
 <meta name="theme-color" content="#3865aa">
-<link rel="stylesheet" href="scene.css?v=depth1">
+<link rel="stylesheet" href="scene.css?v=lens1">
 <link rel="preload" href="Guitarkun_v02.glb" as="fetch" crossorigin>
 </head>
 <body>
+<svg width="0" height="0" aria-hidden="true" class="defs">
+  <defs>
+    <filter id="lens" color-interpolation-filters="sRGB" x="0" y="0" width="100%" height="100%">
+      <!-- Retain a sharp core, plus a short diffusion lobe around fine details. -->
+      <feGaussianBlur in="SourceGraphic" stdDeviation="1.35" edgeMode="duplicate" result="soft"/>
+      <feComposite in="SourceGraphic" in2="soft" operator="arithmetic" k2=".64" k3=".36" result="detail"/>
+      <!-- Isolate bright light before scattering it. The darker areas receive less flare. -->
+      <feColorMatrix in="soft" type="matrix" values="
+        .34 .95 .11 0 -.87
+        .26 .75 .09 0 -.69
+        .22 .62 .08 0 -.57
+        0   0   0   1  0" result="light"/>
+      <feGaussianBlur in="light" stdDeviation="16" edgeMode="duplicate" result="halo"/>
+      <feComposite in="halo" in2="detail" operator="arithmetic" k1=".82" k2=".21" result="scatter"/>
+      <feBlend in="scatter" in2="detail" mode="screen" result="exposed"/>
+      <feColorMatrix in="exposed" type="matrix" values="
+        1.035 -.012 -.012 0 .018
+        -.012 1.018 -.018 0 .009
+        -.028 -.012  .966 0 .053
+         0     0     0    1 0"/>
+    </filter>
+  </defs>
+</svg>
 <main>
   <picture aria-hidden="true">
     <source media="(max-aspect-ratio: 4/5)" srcset="dream-tall.png">
