@@ -1,5 +1,49 @@
 'use strict';
 (() => {
+  // A source pixel's distance controls the width of its own kernel, not the
+  // resolution of the picture. Run just once when the responsive source changes.
+  function defocus(image, depth, farSigma) {
+    const {width:w,height:h,data}=image;
+    const temp=new Uint8ClampedArray(data.length);
+    const kernels=Array.from({length:256},(_,d)=>{
+      const sigma=farSigma*d/255;
+      const weights=[1];
+      for(let k=1;k<=sigma*3;k++) weights.push(Math.exp(-.5*k*k/(sigma*sigma)));
+      return weights;
+    });
+    function pass(src,dst,vertical) {
+      const step=vertical?w:1;
+      for(let y=0,p=0;y<h;y++) {
+        for(let x=0;x<w;x++,p+=4) {
+          const d=depth[p], weights=kernels[d];
+          let r=src[p],g=src[p+1],b=src[p+2],sum=1;
+          const bound=vertical?y:x, max=(vertical?h:w)-1-bound;
+          for(let k=1;k<weights.length;k++) {
+            const a=p-4*step*(bound<k?bound:k), z=p+4*step*(max<k?max:k);
+            // Avoid pulling the sharp mailbox into the distant scenery.
+            const u=depth[a]===0 && d>48 ? 0 : weights[k];
+            const v=depth[z]===0 && d>48 ? 0 : weights[k];
+            r+=u*src[a]+v*src[z];
+            g+=u*src[a+1]+v*src[z+1];
+            b+=u*src[a+2]+v*src[z+2];
+            sum+=u+v;
+          }
+          dst[p]=r/sum; dst[p+1]=g/sum; dst[p+2]=b/sum;
+        }
+      }
+    }
+    pass(data,temp,false);
+    pass(temp,data,true);
+    return image;
+  }
+
+  if (typeof document==='undefined') {
+    self.onmessage=({data:{image,depth,sigma}})=>{
+      self.postMessage(defocus(image,depth,sigma),[image.data.buffer]);
+    };
+    return;
+  }
+
   // The coordinates belong to each photograph, before object-fit or screen cropping.
   const wide = {
     horizon: 683, focus: 752, center: 844,
@@ -23,95 +67,86 @@
       [756,1350],[742,1350],[742,1287],[728,1270]]
   };
 
-  function surface(w,h) {
-    const el = document.createElement('canvas');
-    el.width=w; el.height=h;
-    return el.getContext('2d');
-  }
-
-  function fill(ctx,points,paint) {
-    ctx.fillStyle=paint;
-    ctx.beginPath();
-    for (const p of points) ctx.lineTo(...p);
-    ctx.closePath();
-    ctx.fill();
-  }
-
-  function ramp(ctx,x0,y0,x1,y1) {
-    const g=ctx.createLinearGradient(x0,y0,x1,y1);
-    g.addColorStop(0,'rgba(255,255,255,0)');
-    g.addColorStop(1,'white');
-    return g;
-  }
-
-  function render(img,out) {
-    const w=img.naturalWidth, h=img.naturalHeight;
-    const {horizon,focus,center,skyline,post}=h>w?tall:wide;
-    const layer=surface(w,h);
-    const levels=[img];
-    // Downsample in small steps to average adjacent pixels, including on mobile.
-    for (let i=1;i<=4;i++) {
-      const s=surface(Math.ceil(w/2**i),Math.ceil(h/2**i));
-      s.drawImage(levels[i-1],0,0,s.canvas.width,s.canvas.height);
-      levels.push(s.canvas);
+  function depthMap(ctx,w,h,scene) {
+    const {horizon,center,focus,skyline,post}=scene;
+    function polygon(points,color) {
+      ctx.beginPath();
+      for (const [x,y] of points) ctx.lineTo(x,y);
+      ctx.closePath();
+      ctx.fillStyle=color;
+      ctx.fill();
     }
-    // Reconstruct the reduced layers in steps to soften the sampling grid.
-    // This also works on mobile browsers without CanvasRenderingContext2D.filter.
-    const full=surface(w,h);
-    function smooth(level) {
-      if (!level) return img;
-      let src=levels[level];
-      for(let n=level-1;n>=0;n--){
-        const dest=n?surface(levels[n].width,levels[n].height):full;
-        dest.drawImage(src,0,0,dest.canvas.width,dest.canvas.height);
-        src=dest.canvas;
-      }
-      return src;
+    // The projected spacing of the houses shrinks with distance. Keep the
+    // depth of the nearest porch, its roof and the fence behind the post close.
+    ctx.fillStyle='#fff';
+    ctx.fillRect(0,0,w,h);
+    const facades=ctx.createLinearGradient(0,0,w,0);
+    const stops=[[0,236],[.11,220],[.3,189],[.5,147],[.71,115],[.83,89],[1,83]];
+    for (const [offset,value] of stops) {
+      const color='rgb('+value+',0,0)';
+      facades.addColorStop((center-center*offset)/w,color);
+      facades.addColorStop((center+(w-center)*offset)/w,color);
     }
-    out.drawImage(smooth(4),0,0);
-    const street=[...skyline,[w,h],[0,h]];
-    for (let i=3;i>=0;i--) {
-      layer.clearRect(0,0,w,h);
-      const t=(3-i)/4;
-      if(i===3) {
-        // Keep the billowing clouds softer than the closest rooflines.
-        layer.fillStyle=ramp(layer,0,horizon,0,horizon-.18*w);
-        layer.fillRect(0,0,w,horizon);
-      }
-      if(i>0) {
-        // Houses recede horizontally toward the vanishing point. Each facade
-        // stays at the same distance from its fence to its roof.
-        if ('filter' in layer) layer.filter='blur('+Math.max(2,w*.003)+'px)';
-        for(const edge of [0,w]) {
-          const dx=edge-center;
-          fill(layer,street,ramp(layer,center+dx*(t+.05),0,center+dx*(t+.35),0));
-        }
-      }
-      if ('filter' in layer) layer.filter='none';
-      // The road recedes vertically. Everything from the subject forward is sharp.
-      const dy=focus-horizon;
-      layer.fillStyle=ramp(layer,0,horizon+dy*t,0,horizon+dy*(t+.25));
-      layer.fillRect(0,horizon,w,h-horizon);
-      fill(layer,post,'white');
-      layer.globalCompositeOperation='source-in';
-      layer.drawImage(smooth(i),0,0,w,h);
-      layer.globalCompositeOperation='source-over';
-      out.drawImage(layer.canvas,0,0);
-    }
+    // Feather the depth boundary above the roofs, never the photograph itself.
+    if ('filter' in ctx) ctx.filter='blur(5px)';
+    polygon([[-24,skyline[0][1]],...skyline,[w+24,skyline[skyline.length-1][1]],[w+24,h],[-24,h]],facades);
+    if ('filter' in ctx) ctx.filter='none';
+
+    // The road and sidewalks share a ground plane. At and in front of the
+    // focal distance the kernel is exactly one pixel (the original sample).
+    const road=ctx.createLinearGradient(0,horizon,0,focus);
+    road.addColorStop(0,'rgb(236,0,0)');
+    road.addColorStop(.35,'rgb(139,0,0)');
+    road.addColorStop(.75,'rgb(50,0,0)');
+    road.addColorStop(1,'black');
+    ctx.globalCompositeOperation='darken';
+    ctx.fillStyle=road;
+    ctx.fillRect(0,horizon,w,h-horizon);
+    ctx.globalCompositeOperation='source-over';
+    polygon(post,'black');
+    return ctx.getImageData(0,0,w,h).data;
   }
 
+  const script=document.currentScript.src;
   const img=document.querySelector('img.sky');
   const backdrop=document.createElement('canvas');
   backdrop.className='sky';
   backdrop.setAttribute('aria-hidden','true');
-  let current;
+  let current,worker;
   function refresh() {
-    if(!img.naturalWidth || current===img.currentSrc) return;
-    backdrop.width=img.naturalWidth;
-    backdrop.height=img.naturalHeight;
-    render(img,backdrop.getContext('2d'));
-    current=img.currentSrc;
-    img.parentElement.after(backdrop);
+    const {naturalWidth:w,naturalHeight:h,currentSrc:src}=img;
+    if(!w || src===current) return;
+    current=src;
+    if(worker) {worker.terminate();worker=null;}
+    backdrop.remove();
+    const source=document.createElement('canvas');
+    source.width=w; source.height=h;
+    const ctx=source.getContext('2d',{willReadFrequently:true});
+    ctx.drawImage(img,0,0);
+    const image=ctx.getImageData(0,0,w,h);
+    const depth=depthMap(ctx,w,h,h>w?tall:wide);
+    const sigma=h>w?2.65:3.35;
+    function show(result) {
+      if(current!==src || img.currentSrc!==src) return;
+      backdrop.width=w; backdrop.height=h;
+      backdrop.getContext('2d').putImageData(result,0,0);
+      img.parentElement.after(backdrop);
+    }
+    try {
+      const job=worker=new Worker(script);
+      job.onmessage=e=>{job.terminate();worker=null;show(e.data)};
+      job.onerror=()=>{
+        job.terminate();worker=null;
+        if(current!==src || img.currentSrc!==src) return;
+        const mask=ctx.getImageData(0,0,w,h).data;
+        ctx.drawImage(img,0,0);
+        show(defocus(ctx.getImageData(0,0,w,h),mask,sigma));
+      };
+      job.postMessage({image,depth,sigma},[image.data.buffer,depth.buffer]);
+    } catch {
+      if(worker) {worker.terminate();worker=null;}
+      show(defocus(image,depth,sigma));
+    }
   }
   img.addEventListener('load',refresh);
   if(img.complete) refresh();
