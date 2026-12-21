@@ -1,0 +1,101 @@
+'use strict';
+const ToneRig=(()=>{
+  const $=id=>document.getElementById(id);
+  const panel=$('tone-panel'),brand=$('brand'),close=$('tone-close');
+  const check=$('nam-on'),message=$('nam-status'),copy=$('tone-copy'),text=$('tone-text');
+  const key='guitarkun.az-cleanod.v1';
+  const initial={input:-7.5,output:11,low:-5,mid:.5,high:12};
+  let saved={};
+  try{saved=JSON.parse(localStorage.getItem(key))||{}}catch{}
+  let on=saved.on!==false,loaded=false,loading=null,connected=false;
+  let values=GuitarAmp.normalize({...initial,...saved.values});
+  const sliders=[];
+  const report=value=>{message.textContent=value};
+  function store(){
+    try{localStorage.setItem(key,JSON.stringify({on,values}))}
+    catch{report('ブラウザに設定を保存できませんでした。')}
+  }
+  function db(n){return (n>0?'+':'')+n+' dB'}
+  function render(){
+    check.checked=on;
+    for(const {key,input,out} of sliders){
+      const n=values[key],label=db(n);
+      input.value=n;out.value=label;input.setAttribute('aria-valuetext',label);
+      input.disabled=!on;
+      input.style.setProperty('--pct',100*(n-input.min)/(input.max-input.min)+'%');
+    }
+    text.hidden=true;
+    copy.textContent='設定をコピー';
+  }
+  for(const {key,label,min,max} of GuitarAmp.controls){
+    if(key==='blend')continue;
+    const row=document.createElement('label'),caption=document.createElement('span');
+    const input=document.createElement('input'),out=document.createElement('output');
+    row.className='fader';caption.textContent=label;input.type='range';
+    input.min=min;input.max=max;input.step=.5;input.id='tone-'+key;
+    input.setAttribute('aria-label',label);out.setAttribute('for',input.id);
+    row.append(caption,input,out);$('tone-faders').append(row);
+    sliders.push({key,label,input,out});
+    input.oninput=()=>{
+      values[key]=input.valueAsNumber;
+      GuitarAmp.setValue(key,values[key]);render();store();
+    };
+  }
+  GuitarAmp.configure(values);render();
+  function attach(context,source,destination){
+    GuitarAmp.attach(context,source,destination);
+    connected=true;
+  }
+  async function start(){
+    report('AZ_CleanOD を読み込み中…');
+    try{
+      const r=await fetch('az-cleanod.json');
+      if(!r.ok)throw Error('AZ_CleanOD を読み込めませんでした。');
+      const node=await GuitarAmp.prepare('nam',await r.blob());
+      GuitarAmp.install('nam',node,on);loaded=true;
+      node.onprocessorerror=()=>{
+        loaded=false;on=false;GuitarAmp.install('nam',null,false);render();
+        report('NAMを停止しました。オンにすると読み直します。');
+      };
+      report('');
+    }catch(err){
+      on=false;render();
+      report((err.message||'NAMを起動できませんでした。')+' クリーン音で再生します。');
+    }finally{loading=null}
+  }
+  async function ready(){
+    if(!on||!connected||loaded)return;
+    if(!loading)loading=start();
+    await loading;
+  }
+  check.onchange=()=>{
+    on=check.checked;report('');render();store();
+    if(loaded)GuitarAmp.switchOn('nam',on);
+    else if(connected&&on)ready();
+  };
+  $('tone-reset').onclick=()=>{
+    values=GuitarAmp.normalize(initial);GuitarAmp.configure(values);
+    check.checked=true;check.onchange();
+  };
+  copy.onclick=async()=>{
+    const lines=['AZ_CleanOD  '+(on?'ON':'OFF'),...sliders.map(s=>s.label+' '+db(values[s.key]))];
+    text.value=lines.join('\n');
+    try{
+      await navigator.clipboard.writeText(text.value);copy.textContent='コピー済み';
+    }catch{text.hidden=false;text.focus();text.select()}
+  };
+  $('nam-test').onclick=async()=>{
+    try{await pluck.preview()}catch{report('試聴できませんでした。もう一度お試しください。')}
+  };
+  let taps=0;
+  function open(visible){
+    taps=0;panel.hidden=!visible;
+    brand.setAttribute('aria-expanded',String(visible));
+    if(visible){close.focus({preventScroll:true})}
+    else{$('credits').open=false;text.hidden=true;brand.focus({preventScroll:true})}
+  }
+  brand.addEventListener('click',()=>{if(panel.hidden&&++taps===10)open(true)});
+  close.onclick=()=>open(false);
+  document.addEventListener('keydown',e=>{if(!panel.hidden&&e.key==='Escape')open(false)});
+  return {attach,ready};
+})();
