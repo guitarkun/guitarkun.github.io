@@ -3,13 +3,11 @@ body,h1 {margin:0}
 body {color:white;background:#3766ad;font:700 16px/1.15 Arial,"Helvetica Neue",sans-serif}
 main {height:100vh;height:100dvh;position:relative;isolation:isolate;overflow:hidden;user-select:none;touch-action:pinch-zoom;--size:min(70vw,109vh);--size:min(70vw,109dvh)}
 .sky {
-  --blur:clamp(2.8px,.55vmin,7px);
-  /* Extend the photo beyond the viewport so the blur never exposes a border. */
-  --bleed:calc(3 * var(--blur));
+  --bleed:clamp(8.4px,1.65vmin,21px);
   position:absolute;inset:calc(-1 * var(--bleed));z-index:-3;
   width:calc(100% + 2 * var(--bleed));height:calc(100% + 2 * var(--bleed));
   object-fit:cover;object-position:50% 63%;
-  filter:blur(var(--blur)) contrast(.9) brightness(1.07) saturate(.94)
+  filter:contrast(.9) brightness(1.07) saturate(.94)
 }
 main::after {
   content:'';position:absolute;inset:0;z-index:-2;pointer-events:none;
@@ -31,7 +29,7 @@ button:focus-visible,a:focus-visible {outline:3px solid white;outline-offset:4px
 #sound[aria-pressed=true] .off,#sound[aria-pressed=false] .on{display:none}
 #sound:active {transform:scale(.96)}
 #stage {position:absolute;width:var(--size);aspect-ratio:1.6;left:50%;top:46%;transform:translate(-50%,-50%);pointer-events:none;perspective:115vw}
-#still,canvas {position:absolute;inset:0;width:100%;height:100%;pointer-events:none}
+#still,#stage canvas {position:absolute;inset:0;width:100%;height:100%;pointer-events:none}
 #still {object-fit:contain}
 #play {position:absolute;inset:20% 5% 13%;pointer-events:auto;border-radius:40%;touch-action:pinch-zoom}
 #shade {position:absolute;top:79%;left:46%;width:calc(var(--size) * .59);height:4.6%;transform:translate(-50%,-50%);background:radial-gradient(ellipse closest-side,#27224370,transparent),radial-gradient(ellipse 35% 48% at 37% 50%,#30234250,transparent);filter:blur(clamp(6px,1.1vmin,15px));mix-blend-mode:multiply}
