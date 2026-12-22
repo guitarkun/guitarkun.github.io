@@ -111,8 +111,13 @@ const pluck=(()=>{
   const echoSeconds=.29;
   let ringingUntil=0;
   const voices=new Map(),takes=new Map();
-  const load=()=>fetch('strat.json').then(r=>{if(!r.ok)throw Error('Audio unavailable');return r.json()});
-  let raw=load().catch(()=>null);
+  const load=(priority='high')=>fetch('strat.json',{priority}).then(r=>{if(!r.ok)throw Error('Audio unavailable');return r.json()});
+  let raw;
+  // Give the scene the first round of bandwidth. An early gesture starts
+  // preparation synchronously, without waiting for the load event.
+  window.addEventListener('load',()=>{
+    if(active && !ready && !bank)raw=load('low').catch(()=>null);
+  },{once:true});
   function pickStart(buffer) {
     const pcm=buffer.getChannelData(0),rate=buffer.sampleRate;
     const window=Math.max(1,Math.round(rate*.002));

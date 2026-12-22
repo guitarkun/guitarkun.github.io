@@ -53,9 +53,25 @@ void main(){
   gl_FragColor=vec4(pow(max(col,vec3(0.)),vec3(.4545)),1.);
 }`;
 async function readGuitarkun() {
-  const response=await fetch('Guitarkun_v02.glb');
-  if(!response.ok)throw Error('Missing model');
-  const binary=await response.arrayBuffer(),dv=new DataView(binary);
+  async function bytes(url){
+    const response=await fetch(url,{priority:'high'});
+    if(!response.ok)throw Error('Missing model');
+    return response.arrayBuffer();
+  }
+  // The preview is the unmodified v02 GLB compressed with gzip -n -9.
+  // Continue to serve the original file for downloads and older browsers.
+  let binary;
+  if(typeof DecompressionStream==='function'){
+    try{
+      const file=await bytes('v02-preview.bin');
+      const stream=new Blob([file]).stream().pipeThrough(new DecompressionStream('gzip'));
+      const unpacked=await new Response(stream).arrayBuffer();
+      const header=new DataView(unpacked);
+      if(header.getUint32(0,true)===0x46546c67 && header.getUint32(8,true)===unpacked.byteLength)binary=unpacked;
+    }catch{ /* Fall through to the original. */ }
+  }
+  if(!binary)binary=await bytes('Guitarkun_v02.glb');
+  const dv=new DataView(binary);
   const jsonLength=dv.getUint32(12,true);
   const asset=JSON.parse(new TextDecoder().decode(new Uint8Array(binary,20,jsonLength)));
   return {binary,jsonLength,asset};

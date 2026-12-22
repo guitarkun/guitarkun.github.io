@@ -1,30 +1,7 @@
-/* Keep the instrument and wordmark moving continuously between the two layouts. */
-@view-transition { navigation: auto; }
 @media (prefers-reduced-motion:no-preference) {
-  #stage, .preview {view-transition-name:guitar}
-  main:has(#stage) h1, header .logo {view-transition-name:wordmark}
-  .panel {view-transition-name:palette}
-  ::view-transition-group(root) {animation-duration:580ms}
-  ::view-transition-group(guitar), ::view-transition-group(wordmark) {
-    animation-duration:760ms;
-    animation-timing-function:cubic-bezier(.3,0,.15,1)
-  }
-  ::view-transition-group(guitar) {z-index:2}
-  ::view-transition-group(wordmark) {z-index:3}
-  ::view-transition-old(guitar), ::view-transition-new(guitar) {
-    width:100%;height:100%;animation-duration:260ms;animation-delay:70ms;animation-fill-mode:both
-  }
   .entering .panel {animation:palette-in 530ms cubic-bezier(.2,.75,.15,1) 180ms both}
-  ::view-transition-new(palette) {
-    animation:palette-in 530ms cubic-bezier(.2,.75,.15,1) 180ms both
-  }
-  ::view-transition-old(palette) {animation-duration:190ms}
   @keyframes palette-in {from {opacity:0;transform:translateX(56px)}}
   @media (max-width:850px), (max-aspect-ratio:9/10) {
     @keyframes palette-in {from {opacity:0;transform:translateY(38px)}}
   }
-}
-@media (prefers-reduced-motion:reduce) {
-  ::view-transition-group(*), ::view-transition-old(*), ::view-transition-new(*) {animation:none!important}
-  ::view-transition-old(*) {display:none}
 }

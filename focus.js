@@ -138,6 +138,9 @@
       show(defocus(image,depth,sigma));
     }
   }
-  img.addEventListener('load',refresh);
-  if(img.complete) refresh();
+  function scheduleFocus(){
+    requestAnimationFrame(()=>requestAnimationFrame(refresh));
+  }
+  img.addEventListener('load',scheduleFocus);
+  if(img.complete) scheduleFocus();
 })();

@@ -9,10 +9,6 @@
  const white='#f8fafd',originalWood='maple',originalFile='Guitarkun_v02.glb';
  let color=white,wood=originalWood,finish,source,draw,blobURL,pending;
  let pose=spinPose.face();
- connectFinish('studio',()=>({color,wood}),(nextColor,nextWood)=>{
-   color=nextColor;wood=nextWood;
-   if(finish)update(color);
- });
  const normalNote=note.textContent;
  const label=get('#download-label'),original=get('#original'),defaultLabel=label.textContent;
  const notice=get('.hint');
@@ -55,11 +51,16 @@
      note.textContent=en?'Could not prepare the file. Reset and try again.':'ファイルを作成できませんでした。リセットをお試しください。';
    }
  }
- function update(value,defer=false){
-   color=value.toLowerCase();picker.value=color;
+ function syncInputs(){
+   picker.value=color;
    hex.value=color.toUpperCase();get('.wheel').style.setProperty('--choice',color);
    for(const radio of samples)radio.checked=radio.value===color;
    for(const radio of woodButtons)radio.checked=radio.value===wood;
+ }
+ function update(value,defer=false){
+   color=value.toLowerCase();
+   syncInputs();
+   saveFinish();
    finish.apply(color,wood);render();
    if(!defer&&draw&&canvas.animate&&!matchMedia('(prefers-reduced-motion: reduce)').matches){
      canvas.animate([{transform:'translateY(0)'},{transform:'translateY(-3%) rotate(-1deg)'},{transform:'translateY(0)'}],{duration:320,easing:'ease-out'});
@@ -113,25 +114,18 @@
      link.href=originalFile;link.download=originalFile;link.removeAttribute('aria-disabled');
    }
  }
- // Browsers without cross-document transitions still move the live preview
- // from the home position. Direct visits and reloads keep the studio layout.
- function enterStudio(){
-   if(!document.referrer || !canvas.animate || matchMedia('(prefers-reduced-motion: reduce)').matches)return;
-   const previous=new URL(document.referrer);
-   if(previous.origin!==location.origin || !['/','/index.html','/en.html'].includes(previous.pathname))return;
-   if(performance.getEntriesByType('navigation')[0]?.type!=='navigate')return;
-   let native=false;
-   window.addEventListener('pagereveal',e=>{native=!!e.viewTransition},{once:true});
-   requestAnimationFrame(()=>{
-     if(native || (CSS.supports('selector(:active-view-transition)') && document.documentElement.matches(':active-view-transition')))return;
-     const frame=get('.preview'),rect=frame.getBoundingClientRect();
-     const x=innerWidth/2-rect.left-rect.width/2;
-     const y=innerHeight*(innerWidth/innerHeight <= .8 ? .516 : .575)-rect.top-rect.height/2;
-     document.body.classList.add('entering');
-     frame.animate([{translate:x+'px '+y+'px'},{translate:'0px 0px'}],
-       {duration:760,easing:'cubic-bezier(.3,0,.15,1)'}).finished.then(()=>document.body.classList.remove('entering'));
-   });
+ const saveFinish=connectFinish('studio',()=>({color,wood}),(nextColor,nextWood)=>{
+   color=nextColor;wood=nextWood;
+   if(finish)update(color);
+   else syncInputs();
+ });
+ // History can restore native form fields after pageshow. The same state
+ // that produced the preview and GLB must also drive all the controls.
+ function resync(){
+   requestAnimationFrame(syncInputs);
+   setTimeout(syncInputs,0);
  }
+ window.addEventListener('pageshow',resync);
+ window.addEventListener('popstate',resync);
  start();
- enterStudio();
 })();

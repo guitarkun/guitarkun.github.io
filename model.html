@@ -11,8 +11,8 @@
 <link rel="alternate" hreflang="x-default" href="https://guitarkun.github.io/model.html">
 <meta name="theme-color" content="#4673b7">
 <link rel="stylesheet" href="studio.css?v=3">
-<link rel="stylesheet" href="travel.css?v=2">
-<link rel="preload" href="Guitarkun_v02.glb" as="fetch" crossorigin>
+<link rel="stylesheet" href="travel.css?v=3">
+<link rel="preload" href="v02-preview.bin" as="fetch" crossorigin fetchpriority="high">
 </head>
 <body>
 <svg width="0" height="0" aria-hidden="true" class="defs"><defs>
@@ -26,7 +26,7 @@
 <main>
   <section class="display" aria-label="3Dプレビュー">
     <div class="preview">
-      <img id="fallback" src="still.png" alt="" draggable="false">
+      <img id="fallback" src="still.png" fetchpriority="high" alt="" draggable="false">
       <canvas id="viewer" width="1600" height="1000" tabindex="0" aria-label="ギターくん。ドラッグまたは矢印キーで回転。ダブルタップかホームキーで正面に戻ります。"></canvas>
     </div>
     <div class="hint" role="status" hidden>
@@ -43,24 +43,24 @@
     <fieldset id="colors" disabled>
       <legend>ボディカラー</legend>
       <div class="swatches">
-        <label style="--color:#f8fafd"><input type="radio" name="color" value="#f8fafd" aria-label="ホワイト" checked><span></span></label>
-        <label style="--color:#fba5ba"><input type="radio" name="color" value="#fba5ba" aria-label="ピンク"><span></span></label>
-        <label style="--color:#ffd065"><input type="radio" name="color" value="#ffd065" aria-label="イエロー"><span></span></label>
-        <label style="--color:#85dfc2"><input type="radio" name="color" value="#85dfc2" aria-label="ミント"><span></span></label>
-        <label style="--color:#83bff7"><input type="radio" name="color" value="#83bff7" aria-label="ブルー"><span></span></label>
-        <label style="--color:#b39bea"><input type="radio" name="color" value="#b39bea" aria-label="ラベンダー"><span></span></label>
-        <label style="--color:#343746"><input type="radio" name="color" value="#343746" aria-label="チャコール"><span></span></label>
+        <label style="--color:#f8fafd"><input autocomplete="off" type="radio" name="color" value="#f8fafd" aria-label="ホワイト" checked><span></span></label>
+        <label style="--color:#fba5ba"><input autocomplete="off" type="radio" name="color" value="#fba5ba" aria-label="ピンク"><span></span></label>
+        <label style="--color:#ffd065"><input autocomplete="off" type="radio" name="color" value="#ffd065" aria-label="イエロー"><span></span></label>
+        <label style="--color:#85dfc2"><input autocomplete="off" type="radio" name="color" value="#85dfc2" aria-label="ミント"><span></span></label>
+        <label style="--color:#83bff7"><input autocomplete="off" type="radio" name="color" value="#83bff7" aria-label="ブルー"><span></span></label>
+        <label style="--color:#b39bea"><input autocomplete="off" type="radio" name="color" value="#b39bea" aria-label="ラベンダー"><span></span></label>
+        <label style="--color:#343746"><input autocomplete="off" type="radio" name="color" value="#343746" aria-label="チャコール"><span></span></label>
       </div>
       <div class="custom">
-        <label class="picker"><span class="wheel"></span>好きな色を選ぶ<input type="color" id="paint" value="#f8fafd" aria-label="好きなボディカラーを選ぶ"></label>
+        <label class="picker"><span class="wheel"></span>好きな色を選ぶ<input autocomplete="off" type="color" id="paint" value="#f8fafd" aria-label="好きなボディカラーを選ぶ"></label>
         <input id="hex" value="#F8FAFD" maxlength="7" spellcheck="false" autocapitalize="characters" autocomplete="off" aria-label="カラーコード">
       </div>
     </fieldset>
     <fieldset id="woods" disabled>
       <legend>指板</legend>
       <div class="boards">
-        <label><input type="radio" name="wood" value="maple" checked><span><i class="maple"></i>メイプル</span></label>
-        <label><input type="radio" name="wood" value="rosewood"><span><i class="rosewood"></i>ローズウッド</span></label>
+        <label><input autocomplete="off" type="radio" name="wood" value="maple" checked><span><i class="maple"></i>メイプル</span></label>
+        <label><input autocomplete="off" type="radio" name="wood" value="rosewood"><span><i class="rosewood"></i>ローズウッド</span></label>
       </div>
     </fieldset>
     <a id="download" aria-disabled="true" download="Guitarkun_v02.glb">
@@ -72,9 +72,9 @@
     <noscript><a href="Guitarkun_v02.glb" download>通常版をダウンロード</a></noscript>
   </section>
 </main>
-<script src="model.js?v=orbit1"></script>
-<script src="finish.js?v=orbit1"></script>
-<script src="spin.js?v=orbit1"></script>
-<script src="studio.js?v=orbit1"></script>
+<script defer src="model.js?v=flow1"></script>
+<script defer src="finish.js?v=flow1"></script>
+<script defer src="spin.js?v=orbit1"></script>
+<script defer src="studio.js?v=flow1"></script>
 </body>
 </html>

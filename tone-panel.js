@@ -49,10 +49,24 @@ const ToneRig=(()=>{
     GuitarAmp.attach(context,source,destination);
     connected=true;
   }
+  let runtime;
+  function loadRuntime(){
+    if(!runtime)runtime=new Promise((resolve,reject)=>{
+      const script=document.createElement('script');
+      script.src='nam-runtime.js';
+      script.onload=resolve;
+      script.onerror=()=>{runtime=null;reject(Error('NAM runtime unavailable'))};
+      document.head.append(script);
+    });
+    return runtime;
+  }
+  window.addEventListener('load',()=>{
+    if(on)loadRuntime().catch(()=>{});
+  },{once:true});
   async function start(){
     report(english?'Loading AZ_CleanOD…':'AZ_CleanOD を読み込み中…');
     try{
-      const r=await fetch('az-cleanod.json');
+      const [r]=await Promise.all([fetch('az-cleanod.json'),loadRuntime()]);
       if(!r.ok)throw Error('AZ_CleanOD を読み込めませんでした。');
       const node=await GuitarAmp.prepare('nam',await r.blob());
       GuitarAmp.install('nam',node,on);loaded=true;

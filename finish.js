@@ -86,27 +86,64 @@ function makeFinish(source) {
   return {apply,exportGLB};
 }
 
-// A one-use handoff between the home page and the studio in this tab.
-// A direct visit or a reload always starts with the original v02 finish.
+// One current finish for this tab. History traversal can restore either a
+// cached document or a fresh one, and the browser may restore inputs later.
 function connectFinish(page,read,restore){
-  const key='guitarkun-transfer-v1';
-  function receive(persisted){
-    let state;
+  const key='guitarkun-look-v2';
+  const nav=performance.getEntriesByType('navigation')[0]?.type;
+  const fromSite=document.referrer && new URL(document.referrer).origin===location.origin;
+  const guitar=document.querySelector('#stage, .preview');
+  const logo=document.querySelector('h1 #brand, header .logo');
+  const studio=page==='studio';
+  const home={color:'#f8fafd',wood:'maple'};
+  function save(){
+    try{ sessionStorage.setItem(key,JSON.stringify({page,...read()})) }catch{}
+  }
+  function receive(resume){
+    let look=home;
     try{
-      const data=sessionStorage.getItem(key);
-      sessionStorage.removeItem(key);
-      const nav=performance.getEntriesByType('navigation')[0]?.type;
-      const viaLink=nav==='navigate' && document.referrer && new URL(document.referrer).origin===location.origin;
-      if(data&&(persisted||nav==='back_forward'||viaLink)){
-        const last=JSON.parse(data);
-        if(last.page!==page&&/^#[0-9a-f]{6}$/.test(last.color)&&['maple','rosewood'].includes(last.wood))state=last;
+      const returning=resume || nav==='back_forward' ||
+        (nav!=='reload' && (fromSite || history.state?.guitarkun));
+      const last=returning && JSON.parse(sessionStorage.getItem(key));
+      if(last && /^#[0-9a-f]{6}$/i.test(last.color) && ['maple','rosewood'].includes(last.wood)){
+        look=last;
       }
-    }catch{ /* Private browsing can disable session storage. */ }
-    restore(state?.color||'#f8fafd',state?.wood||'maple');
+    }catch{}
+    restore(look.color,look.wood);
+    save();
+    if(look.page && look.page!==page) enter(look);
+  }
+  function bounds(el){
+    const r=el.getBoundingClientRect();
+    return [r.left+r.width/2,r.top+r.height/2,r.width];
+  }
+  // Use the previous screen positions on both routes without requiring
+  // the browser to capture a cross-document snapshot of the WebGL surface.
+  function enter(last){
+    if(!guitar.animate || matchMedia('(prefers-reduced-motion: reduce)').matches)return;
+    function move(el,from){
+      if(!Array.isArray(from)||!from.every(Number.isFinite)||!from[2])return;
+      const [x,y,w]=bounds(el);
+      if(!w || from[1]<0 || from[1]>innerHeight)return;
+      el.animate([
+        {translate:(from[0]-x)+'px '+(from[1]-y)+'px',scale:String(from[2]/w)},
+        {translate:'0px 0px',scale:'1'}
+      ],{duration:760,easing:'cubic-bezier(.3,0,.15,1)'});
+    }
+    move(guitar,last.guitar);
+    move(logo,last.logo);
+    if(studio){
+      document.body.classList.add('entering');
+      setTimeout(()=>document.body.classList.remove('entering'),760);
+    }
   }
   receive(false);
+  try{history.replaceState({...history.state,guitarkun:true},'')}catch{}
   window.addEventListener('pagehide',()=>{
-    try{sessionStorage.setItem(key,JSON.stringify({page,...read()}))}catch{}
+    try{
+      sessionStorage.setItem(key,JSON.stringify({page,...read(),guitar:bounds(guitar),logo:bounds(logo)}));
+    }catch{}
   });
   window.addEventListener('pageshow',event=>{if(event.persisted)receive(true)});
+  return save;
 }
