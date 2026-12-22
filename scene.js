@@ -5,12 +5,74 @@ const play=document.querySelector('#play'),sound=document.querySelector('#sound'
 const reduced=matchMedia('(prefers-reduced-motion: reduce)'),tall=matchMedia('(max-aspect-ratio:4/5)');
 let draw=null,tx=0,ty=0,x=0,y=0,time=0,prev=0,hit=-10;
 let note=0;
+
+// One turn of the model is one turn of the speaker. The time-varying
+// propagation delay creates a Doppler shift without retuning the samples.
+function attachRotary(ctx,input,output){
+  const path=ctx.createDelay(.01),tone=ctx.createBiquadFilter();
+  const level=ctx.createGain(),position=ctx.createStereoPanner();
+  const center=Math.round(ctx.sampleRate*.0012)/ctx.sampleRate;
+  path.delayTime.value=center;
+  tone.type='highshelf';
+  tone.frequency.value=1450;
+  tone.gain.value=0;
+  // Keep mono NAM output at its original level when centered.
+  input.channelCount=2;
+  input.channelCountMode='explicit';
+  input.connect(path).connect(tone).connect(level).connect(position).connect(output);
+
+  let phase=0,axisX=0,axisY=0,last=-Infinity,travel=0,rate=0;
+  function move(dx,dy){
+    const arc=Math.hypot(dx,dy);
+    if(!arc)return;
+    // Choose a consistent sign for oblique turns, including a reversal.
+    const along=axisX*dx+axisY*dy;
+    const basis=Math.abs(along)>.3*arc?along:(Math.abs(dx)>=Math.abs(dy)?dx:dy);
+    const signed=basis<0?-arc:arc;
+    axisX=dx/signed;axisY=dy/signed;
+    phase=(phase+signed)%(Math.PI*2);
+    travel+=arc;
+  }
+  function update(){
+    if(!travel)return;
+    const now=ctx.currentTime;
+    if(now===last)return;
+    const elapsed=now-last;
+    const dt=elapsed>.15?1/60:Math.max(1/240,elapsed);
+    const speed=Math.min(25,travel/dt);
+    rate=elapsed>.15?speed:rate+(speed-rate)*(1-Math.exp(-dt/.038));
+    const depth=Math.min(1,Math.sqrt(rate/7));
+    last=now;travel=0;
+    const side=depth*Math.sin(phase),front=depth*Math.cos(phase);
+    function steer(param,target,rest){
+      param.cancelScheduledValues(now);
+      param.setTargetAtTime(target,now,.018);
+      // Schedule the return on the audio clock, even if rendering is paused.
+      param.setTargetAtTime(rest,now+.055,.065);
+    }
+    steer(position.pan,.77*side,0);
+    steer(path.delayTime,center-.00085*front,center);
+    steer(tone.gain,3.6*front,0);
+    steer(level.gain,1-.14*(depth-front),1);
+  }
+  function reset(){
+    travel=phase=axisX=axisY=rate=0;last=-Infinity;
+    for(const [param,value] of [[position.pan,0],[path.delayTime,center],[tone.gain,0],[level.gain,1]]){
+      param.cancelScheduledValues(ctx.currentTime);
+      param.setTargetAtTime(value,ctx.currentTime,.012);
+    }
+  }
+  return {move,update,reset};
+}
+
 // Adapted from Fret Atlas, Strat neck + middle. EGFxSet © 2022 Hegel Pedroza,
 // Gerardo Meza and Iran R. Roman. https://doi.org/10.5281/zenodo.7044411
 // CC BY 4.0 https://creativecommons.org/licenses/by/4.0/
 // Trimmed, level matched and tuned FLACs. Neighbouring frets are transposed at playback.
 const pluck=(()=>{
-  let ctx,bus,master,ready,bank,active=false,generation=0;
+  let ctx,bus,master,ready,bank,rotary,active=true,live=false,generation=0;
+  const echoSeconds=.29;
+  let ringingUntil=0;
   const voices=new Map(),takes=new Map();
   const load=()=>fetch('strat.json').then(r=>{if(!r.ok)throw Error('Audio unavailable');return r.json()});
   let raw=load().catch(()=>null);
@@ -53,10 +115,13 @@ const pluck=(()=>{
     master=ctx.createGain();master.gain.value=0;
     const postAmp=ctx.createGain();
     ToneRig.attach(ctx,bus,postAmp);
-    postAmp.connect(limiter).connect(master).connect(ctx.destination);
+    const mix=ctx.createGain();
+    postAmp.connect(mix);
+    rotary=attachRotary(ctx,mix,limiter);
+    limiter.connect(master).connect(ctx.destination);
     const echo=ctx.createDelay(),send=ctx.createGain(),tone=ctx.createBiquadFilter();
-    echo.delayTime.value=.29;send.gain.value=.13;tone.type='lowpass';tone.frequency.value=4200;
-    postAmp.connect(send).connect(echo).connect(tone).connect(limiter);
+    echo.delayTime.value=echoSeconds;send.gain.value=.13;tone.type='lowpass';tone.frequency.value=4200;
+    postAmp.connect(send).connect(echo).connect(tone).connect(mix);
   }
   function damp(v,t){
     v.gate.gain.setValueAtTime(1,t);
@@ -87,9 +152,11 @@ const pluck=(()=>{
       for(const n of [source,env,pan,gate])n.disconnect();
     };
     source.start(at,offset);source.stop(end+.002);
+    ringingUntil=Math.max(ringingUntil,end+echoSeconds);
   }
   function status(on){
     active=on;
+    if(!on){live=false;ringingUntil=0;rotary?.reset()}
     sound.setAttribute('aria-pressed',String(on));
     const label=document.documentElement.lang==='en'
       ? (on?'Turn guitar sound off':'Turn guitar sound on')
@@ -98,22 +165,35 @@ const pluck=(()=>{
     sound.querySelector('b').textContent=on?'ON':'OFF';
 
   }
+  // Default ON is an armed state. Unlock on user input without playing
+  // a startup chord or queuing hover sounds behind the autoplay policy.
+  async function enable(token){
+    if(!ctx)connect();
+    const resumed=ctx.resume();
+    if(!ready)ready=prepare().catch(err=>{ready=null;throw err});
+    await Promise.all([resumed,ready,ToneRig.ready()]);
+    if(token!==generation||!active)return false;
+    master.gain.setTargetAtTime(.84,ctx.currentTime,.005);
+    live=true;
+    return true;
+  }
+  function fail(token,err){
+    if(token!==generation)return;
+    status(false);
+    console.warn('ストラト音源を再生できませんでした',err);
+  }
   async function startSound(preview=false){
     const token=++generation;
     if(active&&!preview){
-      status(false);master.gain.setTargetAtTime(0,ctx.currentTime,.006);
+      status(false);
+      if(master)master.gain.setTargetAtTime(0,ctx.currentTime,.006);
       for(const v of voices.values())damp(v,ctx.currentTime);
       voices.clear();
       return;
     }
     try{
-      if(!ctx)connect();
       status(true);
-      const resumed=ctx.resume();
-      if(!ready)ready=prepare().catch(err=>{ready=null;throw err});
-      await Promise.all([resumed,ready,ToneRig.ready()]);
-      if(token!==generation)return;
-      master.gain.setTargetAtTime(.84,ctx.currentTime,.005);
+      if(!await enable(token))return;
       if(preview){
         for(const voice of voices.values())damp(voice,ctx.currentTime);
         voices.clear();
@@ -123,17 +203,33 @@ const pluck=(()=>{
       [48,55,59,64].forEach((midi,i)=>play(midi,t+i*.052,.151*3.6));
       hit=time;
     }catch(err){
-      if(token===generation)status(false);
+      fail(token,err);
       if(preview)throw err;
-      console.warn('ストラト音源を再生できませんでした',err);
     }
   }
   sound.addEventListener('click',()=>startSound(false));
-  const trigger=midi=>{
-    if(!active||!bank)return;
-    if(ctx.state!=='running')ctx.resume().catch(()=>{});
-    play(midi,ctx.currentTime+.009,.21*3.6);
+  window.addEventListener('pointerup',e=>{
+    if(!active||ctx||e.target?.closest?.('#sound'))return;
+    const token=generation;
+    enable(token).catch(err=>fail(token,err));
+  },{once:true});
+  const trigger=async midi=>{
+    if(!active)return;
+    const token=generation;
+    try{
+      if(!live||ctx.state!=='running'){
+        if(!await enable(token))return;
+      }
+      play(midi,ctx.currentTime+.009,.21*3.6);
+    }catch(err){fail(token,err)}
   };
+  trigger.hover=midi=>{
+    if(live&&ctx.state==='running')trigger(midi);
+  };
+  trigger.rotate=(dx,dy)=>{
+    if(live&&ctx.currentTime<ringingUntil)rotary.move(dx,dy);
+  };
+  trigger.update=()=>{if(live)rotary.update()};
   trigger.preview=()=>startSound(true);
   return trigger;
 })();
@@ -192,6 +288,7 @@ connectFinish('home',()=>({color:homeColor,wood:homeWood}),(color,wood)=>{
 let orbit=null,currentPose=spinPose.face();
 const spin=attachSpin(play,()=>stage.clientWidth,(dx,dy)=>{
   if(!draw)return;
+  pluck.rotate(dx,dy);
   orbit={pose:spinPose.turn(orbit?.pose||currentPose,dx,dy),until:time+1.65};
 });
 function follow(e){
@@ -239,12 +336,13 @@ window.screen?.orientation?.addEventListener?.('change',recenter);
 watchTilt();
 play.addEventListener('click',()=>{if(orbit)orbit.until=0;hit=time;pluck([52,59,64,66,68,71,68,64][note++%8])});
 document.querySelectorAll('nav a').forEach((link,i)=>{
-  link.addEventListener('pointerenter',e=>{if(e.pointerType==='mouse')pluck([52,59,64,68][i])});
+  link.addEventListener('pointerenter',e=>{if(e.pointerType==='mouse')pluck.hover([52,59,64,68][i])});
   link.addEventListener('focus',()=>{if(link.matches(':focus-visible')){tx=(i-1.5)*.47;ty=-.84}});
   link.addEventListener('blur',center);
 });
 function frame(now){
   const dt=Math.min(.06,(now-prev)*.001);prev=now;time+=dt;
+  pluck.update();
   idle();
   const speed=mobile?(pointer!==null||time<holdUntil?12:tilt?7:3.15):8.4;
   const smoothing=1-Math.exp(-dt*speed);
