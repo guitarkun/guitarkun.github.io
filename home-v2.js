@@ -368,6 +368,75 @@ function basicRotary(ctx,input,output){
   return {turn,reset};
 }
 
+// A short stereo street response. Stagger the first reflections from either
+// side of the crossing, then build a diffuse tail with a softer top end.
+function streetResponse(ctx){
+  const sr=ctx.sampleRate,ir=ctx.createBuffer(2,Math.ceil(sr*1.12),sr);
+  let seed=52;
+  const decay=Math.exp(-6.9/sr),damping=1-Math.exp(-2*Math.PI*2600/sr);
+  for(let ch=0;ch<2;ch++){
+    const data=ir.getChannelData(ch);
+    let env=1,noise=0,energy=0;
+    for(let i=Math.round(.038*sr);i<data.length;i++){
+      seed=(Math.imul(seed,1664525)+1013904223)>>>0;
+      noise+=damping*(seed/2147483648-1-noise);
+      data[i]=noise*env*Math.min(1,(i/sr-.038)/.035);
+      energy+=env*env/3;
+      env*=decay;
+    }
+    const gain=.96/Math.sqrt(energy);
+    for(let i=0;i<data.length;i++)data[i]*=gain;
+    const arrivals=ch?[.024,.031,.047,.068]:[.019,.036,.052,.061];
+    arrivals.forEach((t,i)=>data[Math.round(t*sr)]+=[.34,-.23,.2,.14][i]);
+  }
+  return ir;
+}
+
+// Direct sound and reflections share the same depth for notes and knocks.
+// Keep the return outside the moving gain so the tail fades in place.
+function attachStreet(ctx,input,output){
+  const air=ctx.createBiquadFilter(),direct=ctx.createGain(),send=ctx.createGain();
+  air.type='highshelf';air.frequency.value=1800;air.gain.value=0;
+  direct.gain.value=1;send.gain.value=0;
+  input.connect(air).connect(direct).connect(output);
+  let room;
+  function openRoom(){
+    if(room||!ctx.createConvolver)return;
+    const low=ctx.createBiquadFilter(),high=ctx.createBiquadFilter();
+    low.type='lowpass';low.frequency.value=4600;low.Q.value=-3;
+    high.type='highpass';high.frequency.value=115;high.Q.value=-3;
+    room=ctx.createConvolver();
+    room.normalize=false;
+    room.buffer=streetResponse(ctx);
+    input.connect(send).connect(high).connect(low).connect(room).connect(output);
+  }
+  function depth(scale,t){
+    const far=1-scale;
+    direct.gain.setTargetAtTime(scale**.85,t,.018);
+    air.gain.setTargetAtTime(-13*far,t,.018);
+    send.gain.setTargetAtTime(.485*far**1.3*scale**.20,t,.018);
+  }
+  // Follow the throw on the audio clock even when the screen skips frames.
+  return (f,advance=0)=>{
+    if(f)openRoom();
+    const now=ctx.currentTime;
+    for(const p of [direct.gain,air.gain,send.gain])p.cancelScheduledValues(now);
+    if(!f||f.phase==='held')return depth(f?.scale??1,now);
+    const start=now+(f.started-performance.now()-advance)*.001;
+    const path=f.path,last=path[path.length-1].scale;
+    const back=start+path.length/ticks+restTime;
+    const index=Math.max(0,Math.round((now-start)*ticks)-1);
+    depth(index<path.length?path[index].scale:f.scale,now);
+    for(let i=index+3;i<path.length;i+=3)depth(path[i].scale,start+path[i].age);
+    if(index<path.length)depth(last,start+path.length/ticks);
+    const steps=Math.ceil(riseTime*ticks/3);
+    for(let i=1;i<=steps;i++){
+      const t=back+riseTime*i/steps;
+      if(t>now)depth(last+(1-last)*smooth(i/steps),t);
+    }
+  };
+}
+
 // Adapted from Fret Atlas, Strat neck + middle. EGFxSet © 2022 Hegel Pedroza,
 // Gerardo Meza and Iran R. Roman. https://doi.org/10.5281/zenodo.7044411
 // CC BY 4.0 https://creativecommons.org/licenses/by/4.0/
@@ -426,8 +495,9 @@ const pluck=(()=>{
     ToneRig.attach(ctx,bus,postAmp);
     const mix=ctx.createGain();
     postAmp.connect(mix);
-    rotary=attachRotary(ctx,mix,limiter);
-    impactBus=limiter;
+    streetBus=ctx.createGain();
+    rotary=attachRotary(ctx,mix,streetBus);
+    followDepth=attachStreet(ctx,streetBus,limiter);
     limiter.connect(master).connect(ctx.destination);
     const echo=ctx.createDelay(),send=ctx.createGain(),tone=ctx.createBiquadFilter();
     echo.delayTime.value=echoSeconds;send.gain.value=.13;tone.type='lowpass';tone.frequency.value=4200;
@@ -509,6 +579,7 @@ const pluck=(()=>{
     try{
       status(true);
       if(!await enable(token))return;
+      if(flight)followDepth(flight);
       if(preview){
         for(const voice of voices.values())damp(voice,ctx.currentTime);
         voices.clear();
@@ -549,9 +620,8 @@ const pluck=(()=>{
   trigger.hover=midi=>{
     if(live&&ctx.state==='running')trigger(midi);
   };
-  // Load the impact independently. Only the output limiter is shared:
-  // the dry recording should never pass through the amp, echo or rotary.
-  let impactData,impactBuffer,decoding,impactBus;
+  // The impact joins the guitar after the amp, musical echo and rotary.
+  let impactData,impactBuffer,decoding,streetBus,followDepth;
   const impacts=new Set();
   function preloadImpact(){
     return impactData??=fetch('impact.mp3',{priority:'low'}).then(response=>{
@@ -573,6 +643,7 @@ const pluck=(()=>{
     }
   };
   let batch=0;
+  trigger.position=f=>followDepth?.(f);
   trigger.cancelHits=()=>{
     batch++;
     for(const src of impacts)src.stop();
@@ -584,21 +655,24 @@ const pluck=(()=>{
     try{
       if(!ctx)connect();
       prepareImpact();
-      await Promise.all([ctx.resume(),decoding]);
-      if(id!==batch||token!==generation||!active||!impactBuffer)return;
+      await ctx.resume();
+      if(id!==batch||token!==generation||!active)return;
       const initial=ctx.currentTime,now=performance.now();
       const stamp=ctx.getOutputTimestamp?.();
       const measured=stamp?.performanceTime?stamp.performanceTime+1000*(initial-stamp.contextTime)-now:0;
       const latency=measured>0&&measured<250?measured:1000*((ctx.outputLatency||0)+(ctx.baseLatency||0));
       // Offset output buffering while leaving one display refresh for paint.
       const advance=Math.max(0,latency-8);
+      followDepth(f,advance);
+      await decoding;
+      if(id!==batch||token!==generation||!active||!impactBuffer)return;
       for(const {force,age} of f.hits){
         const due=f.started+age*1000;
-        if(due<now-35)continue;
+        if(due<performance.now()-35)continue;
         const src=ctx.createBufferSource(),volume=ctx.createGain();
         src.buffer=impactBuffer;
         volume.gain.value=.37*force;
-        src.connect(volume).connect(impactBus);
+        src.connect(volume).connect(streetBus);
         impacts.add(src);
         src.onended=()=>{impacts.delete(src);src.disconnect();volume.disconnect()};
         const when=initial+Math.max(0,due-now-advance)*.001;
@@ -695,7 +769,10 @@ function toss(vx,vy,distance){
     bounds:{},phase:'air',landed:0};
   plan(flight,orbit?.pose||currentPose,vx,vy);
 }
-function resetFlight(){if(flight)pluck.cancelHits();flight=null}
+function resetFlight(){
+  if(flight){pluck.cancelHits();pluck.position(null)}
+  flight=null;
+}
 window.addEventListener('resize',resetFlight);
 window.addEventListener('blur',resetFlight);
 document.addEventListener('visibilitychange',resetFlight);
@@ -705,6 +782,7 @@ play.addEventListener('pointerdown',e=>{
     flight.vx=flight.vy=flight.vz=0;
     orbit={pose:currentPose,until:time+1.65};
     flight.phase='held';
+    pluck.position(flight);
     flight.landed=0;
   }
 });
@@ -838,7 +916,8 @@ function physics(f,dt){
   }
   if(impact>.13&&f.age-f.lastHit>.09){
     f.lastHit=f.age;
-    const strength=Math.min(1,impact)*Math.sqrt(f.scale);
+    // Distance is applied once, by the same acoustic path as the guitar.
+    const strength=Math.min(1,impact);
     f.hits.push({force:strength,age:f.age});
   }
   if(f.phase==='roll'&&!f.vx&&!f.vz&&f.age-f.landed>=.94){
