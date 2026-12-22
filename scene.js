@@ -446,6 +446,28 @@ function smooth(t){
   t=Math.max(0,Math.min(1,t));
   return t*t*(3-2*t);
 }
+// Express the contact pose in the local road frame. Project onto the
+// nearer of the two flat faces without imposing a new compass heading.
+function landingMotion(s,q,angularSpeed){
+  const incline=.105+.19*s.scale;
+  const carry=.085*angularSpeed;
+  const coast=spinPose.turn(q,s.ax*carry,s.ay*carry);
+  const [x,y,z,w]=spinPose.turn(coast,0,-incline);
+  const face=y*z-x*w>=0?1:-1;
+  const heading=2*Math.atan2(y+face*z,w-face*x);
+  // Tangential motion at the body-heavy end turns the neck as it slides.
+  const slip=clamp(s.vx/s.unit)*.26+Math.cos(heading)*s.vz*.14;
+  const duration=.27+.14*Math.abs(y*z-x*w)*2+.055*Math.abs(slip);
+  return t=>{
+    const travel=carry*(1-Math.exp(-t/.085));
+    const moving=spinPose.turn(q,s.ax*travel,s.ay*travel);
+    const yaw=heading+slip*(1-(1-Math.min(1,t/.74))**3);
+    const flat=spinPose.face(0,face*Math.PI/2-incline,face*yaw);
+    const tip=smooth(t/duration);
+    const rock=.095*face*tip*Math.sin(21*t)*Math.exp(-4.6*t)*(1-smooth(t/.85));
+    return spinPose.turn(spinPose.settle(moving,flat,tip),0,rock);
+  };
+}
 // Sample a single short trajectory for both animation and audio. The
 // Web Audio clock can then play a hit even if Chrome skips a paint.
 const ticks=120;
@@ -453,7 +475,7 @@ function plan(f,pose,dx,dy){
   spin.stop();
   pluck.cancelHits();
   f.started=performance.now();
-  f.path=[];f.hits=[];f.arc=0;
+  f.path=[];f.hits=[];f.arc=0;f.rise=0;
   const speed=Math.hypot(dx,dy)||1;
   f.ax=dx/speed;f.ay=dy/speed;
   const rate=Math.min(22,2*Math.PI*speed/f.w);
@@ -465,12 +487,11 @@ function plan(f,pose,dx,dy){
       angle=rate*(1-Math.exp(-3.5*s.age))/3.5;
       q=spinPose.turn(pose,f.ax*angle,f.ay*angle);
     }else{
-      const t=s.age-s.landed,rock=.23*Math.exp(-5*t)*Math.sin(19*t);
-      const down=spinPose.face(s.side*.16,-1.06+rock,-.055*s.side+rock*s.side*.4);
-      q=spinPose.settle(s.contact,down,smooth(t/.5));
+      q=s.landing(s.age-s.landed);
     }
     draw.project(q,s.bounds);
-    physics(s,q,1/ticks);
+    physics(s,1/ticks);
+    if(s.landed&&!s.landing)s.landing=landingMotion(s,q,rate*Math.exp(-3.5*s.age));
     const {x,y,z,vx,vy,vz,scale,landed,age,phase,lastHit}=s;
     f.path.push({x,y,z,vx,vy,vz,scale,landed,age,phase,lastHit,angle,pose:q});
     if(s.phase==='rest')break;
@@ -502,7 +523,7 @@ function animateThrow(now,goal){
   f.y=sample.y*(1-p);
   return spinPose.settle(sample.pose,goal,p);
 }
-function physics(f,pose,dt){
+function physics(f,dt){
   const b=f.bounds,hw=f.w/2,hh=f.h/2;
   const bottom=f.floor-f.cy-b.bottom*hh;
 
@@ -539,8 +560,6 @@ function physics(f,pose,dt){
       if(f.vy<0)continue;
       if(!f.landed){
         f.landed=f.age;
-        f.contact=pose;
-        f.side=Math.sign(f.vx)||1;
       }
       impact=Math.max(impact,f.vy/(5*f.ppm));
       f.vx*=.63;
@@ -672,14 +691,29 @@ function frame(now){
   const fx=f?f.x*scale+(f.vanX-f.cx)*far:0;
   const fy=f?f.y*scale+(f.vanY-f.cy)*far:0;
   const groundY=f?(f.vanY-f.floor)*far:0;
-  const shadowX=fx+innerWidth*.05*far;
+  let shadowX=fx+innerWidth*.05*far,shadowY=groundY;
+  let footprint='';
+  if(f?.landed&&f.rise<.38){
+    // Match the contact shadow to the projected neck and body, including
+    // foreshortening when the headstock points into the crossing.
+    const blend=smooth((f.age-f.landed-.14)/.32)*(1-smooth(f.rise/.38));
+    const [a,b,c,d]=f.path[f.path.length-1].pose;
+    const ux=1-2*(b*b+c*c),uy=2*(a*b+d*c),uz=2*(a*c-d*b);
+    const slope=-(uy+.052*.43*uz);
+    const tilt=Math.atan(slope/(ux||1e-8))*blend;
+    const length=Math.hypot(ux,slope);
+    const offset=f.w*scale*(.25*(f.bounds.left+f.bounds.right)-.085*ux);
+    shadowX+=blend*(offset+.05*innerWidth*scale);
+    shadowY-=blend*f.h*scale*.16*(f.bounds.bottom-f.bounds.top);
+    footprint=' rotate('+tilt+'rad) scale('+(1+blend*(1.23*length-.93))+','+(1-.24*blend)+')';
+  }
   const height=f?clamp((groundY-fy)/innerHeight):0;
   const grounded=f?.phase==='rest'||f?.phase==='roll';
   stage.style.transform='translate(-50%,'+(-50-lift*160)+'%)'+
     (f?' translate('+fx+'px,'+fy+'px) scale('+scale+')':'');
   canvas.style.filter=far>.08?'blur('+(1.6*far**2/scale).toFixed(2)+'px) saturate('+(1-.14*far)+')':'';
-  shade.style.transform='translate(-50%,-50%) translate('+shadowX+'px,'+groundY+'px) scale('+
-    ((1-lift*1.62-Math.abs(x)*.08*hover)*scale*(1-height*.62))+')';
+  shade.style.transform='translate(-50%,-50%) translate('+shadowX+'px,'+shadowY+'px) scale('+
+    ((1-lift*1.62-Math.abs(x)*.08*hover)*scale*(1-height*.62))+')'+footprint;
   shade.style.opacity=String(grounded?1:Math.min(1,.9-lift*4-height));
   requestAnimationFrame(frame);
 }
