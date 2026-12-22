@@ -5,26 +5,20 @@ const vertexSource = `
 precision highp float;
 attribute vec3 pos, normal;
 attribute vec2 uv;
-uniform vec3 angles, offset;
+uniform vec3 offset;
+uniform mat3 rotation;
+uniform float framing;
 varying vec3 N, P;
 varying vec2 tex;
-vec2 turn(vec2 v,float r){
-  float c=cos(r),s=sin(r);
-  return vec2(c*v.x-s*v.y,s*v.x+c*v.y);
-}
 vec3 pose(vec3 v){
-  v=vec3(v.x,-v.z,v.y);
-  v.xy=turn(v.xy,angles.z);
-  v.xz=turn(v.xz,-angles.x);
-  v.yz=turn(v.yz,-angles.y);
-  return v;
+  return rotation*vec3(v.x,-v.z,v.y);
 }
 void main(){
   tex=uv;
   N=pose(normal);
   P=pose(pos+offset);
   float lens=1.0-.43*P.z;
-  gl_Position=vec4(P.x*1.76,(P.y+0.052)*2.816,-P.z,lens);
+  gl_Position=vec4(framing*vec2(P.x*1.76,(P.y+0.052)*2.816),-P.z,lens);
 }`;
 const fragmentSource = `
 precision highp float;
@@ -66,6 +60,29 @@ async function readGuitarkun() {
   const asset=JSON.parse(new TextDecoder().decode(new Uint8Array(binary,20,jsonLength)));
   return {binary,jsonLength,asset};
 }
+// Column-major rotation with the same handedness as the original scene.
+function poseMatrix([x,y,z,w]){
+  return new Float32Array([
+    1-2*(y*y+z*z), 2*(x*y+w*z), 2*(x*z-w*y),
+    2*(x*y-w*z), 1-2*(x*x+z*z), 2*(y*z+w*x),
+    2*(x*z+w*y), 2*(y*z-w*x), 1-2*(x*x+y*y)
+  ]);
+}
+// Fit the projected instrument using thin bounding boxes along the neck.
+// This keeps the normal front view at full size while allowing end-over-end turns.
+function framingFor(m,corners){
+  let extent=0;
+  for(let i=0;i<corners.length;i+=3){
+    const x=corners[i],y=corners[i+1],z=corners[i+2];
+    const depth=1-.43*(m[2]*x+m[5]*y+m[8]*z);
+    const u=1.76*(m[0]*x+m[3]*y+m[6]*z);
+    const v=2.816*(m[1]*x+m[4]*y+m[7]*z+.052);
+    extent=Math.max(extent,Math.abs(u)/depth,Math.abs(v)/depth);
+  }
+  // Ease into the fit instead of abruptly changing zoom at the viewport edge.
+  const excess=Math.max(0,extent-.935);
+  return .95/(.95+excess*excess/(excess+.015));
+}
 async function openModel(canvas,source) {
   const gl=canvas.getContext('webgl',{antialias:true,alpha:true,premultipliedAlpha:true});
   if(!gl) throw Error('WebGL unavailable');
@@ -90,7 +107,7 @@ async function openModel(canvas,source) {
   if(!gl.getProgramParameter(program,gl.LINK_STATUS))throw Error(gl.getProgramInfoLog(program));
   gl.useProgram(program);
   const uniforms={};
-  for(const name of ['angles','offset','paint','kind','wood']) uniforms[name]=gl.getUniformLocation(program,name);
+  for(const name of ['rotation','framing','offset','paint','kind','wood']) uniforms[name]=gl.getUniformLocation(program,name);
   const slots=['pos','normal','uv'].map(name=>gl.getAttribLocation(program,name));
   gl.bindTexture(gl.TEXTURE_2D,gl.createTexture());
   gl.texImage2D(gl.TEXTURE_2D,0,gl.RGBA,gl.RGBA,gl.UNSIGNED_BYTE,maple);
@@ -109,19 +126,37 @@ async function openModel(canvas,source) {
     }
     return buffers.get(id);
   }
-  const list=[];
+  const list=[],slices=new Map();
+  function bound(id,translation){
+    const acc=asset.accessors[id],view=bytes(acc.bufferView);
+    const xyz=new Float32Array(binary,view.byteOffset+(acc.byteOffset||0),acc.count*3);
+    for(let i=0;i<xyz.length;i+=3){
+      const x=xyz[i]+translation[0],y=-xyz[i+2]-translation[2],z=xyz[i+1]+translation[1];
+      const bin=Math.floor(x*40);
+      let b=slices.get(bin);
+      if(!b){b=[x,x,y,y,z,z];slices.set(bin,b)}
+      b[0]=Math.min(b[0],x);b[1]=Math.max(b[1],x);
+      b[2]=Math.min(b[2],y);b[3]=Math.max(b[3],y);
+      b[4]=Math.min(b[4],z);b[5]=Math.max(b[5],z);
+    }
+  }
   function load(index,origin){
     const node=asset.nodes[index];
     const translation=origin.map((v,i)=>v+(node.translation?.[i]||0));
     if(node.mesh!==undefined)for(const prim of asset.meshes[node.mesh].primitives){
       const attrs=prim.attributes;
+      if(!buffers.has(attrs.POSITION))bound(attrs.POSITION,translation);
       const fields=[attrs.POSITION,attrs.NORMAL,attrs.TEXCOORD_0].map(id=>id===undefined?null:buffer(id));
-      const material=asset.materials[prim.material].pbrMetallicRoughness;
-      list.push({translation,fields,indices:buffer(prim.indices,true),kind:material.baseColorTexture?4:prim.material,material});
+      const mat=asset.materials[prim.material],material=mat.pbrMetallicRoughness;
+      list.push({translation,fields,indices:buffer(prim.indices,true),kind:material.baseColorTexture?4:prim.material,material,fitting:mat.name==='Tuners and switch'});
     }
     for(const child of node.children||[])load(child,translation);
   }
   load(asset.scenes[0].nodes[0],[0,0,0]);
+  const corners=[];
+  for(const b of slices.values()){
+    for(let i=0;i<8;i++)corners.push(b[i&1],b[2+((i>>1)&1)],b[4+(i>>2)]);
+  }
   gl.enable(gl.DEPTH_TEST);
   gl.clearColor(0,0,0,0);
   function resize(){
@@ -131,15 +166,17 @@ async function openModel(canvas,source) {
   }
   resize();
   new ResizeObserver(resize).observe(canvas);
-  return (yaw,pitch,roll)=>{
+  return pose=>{
     gl.clear(gl.COLOR_BUFFER_BIT|gl.DEPTH_BUFFER_BIT);
-    gl.uniform3f(uniforms.angles,yaw,pitch,roll);
+    const matrix=poseMatrix(pose);
+    gl.uniformMatrix3fv(uniforms.rotation,false,matrix);
+    gl.uniform1f(uniforms.framing,framingFor(matrix,corners));
     for(const item of list){
       gl.uniform3fv(uniforms.offset,item.translation);
       const paint=item.material.baseColorFactor;
       if(paint) gl.uniform3f(uniforms.paint,paint[0],paint[1],paint[2]);
       else gl.uniform3f(uniforms.paint,1,1,1);
-      gl.uniform1i(uniforms.kind,item.kind);
+      gl.uniform1i(uniforms.kind,item.fitting&&item.material.metallicFactor>.5?5:item.kind);
       item.fields.forEach((field,i)=>{
         const slot=slots[i];
         if(!field){gl.disableVertexAttribArray(slot);gl.vertexAttrib2f(slot,0,0);return}

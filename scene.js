@@ -184,16 +184,16 @@ async function watchTilt(){
 }
 // Keep the existing gaze and bob underneath the manual rotation. Once a flick
 // settles, the home mascot can face visitors again, even if it stopped backwards.
-let orbit=null;
+let homeColor,homeWood,homeFinish;
+connectFinish('home',()=>({color:homeColor,wood:homeWood}),(color,wood)=>{
+  homeColor=color;homeWood=wood;
+  homeFinish?.apply(color,wood);
+});
+let orbit=null,currentPose=spinPose.face();
 const spin=attachSpin(play,()=>stage.clientWidth,(dx,dy)=>{
   if(!draw)return;
-  if(!orbit)orbit={yaw:currentYaw,pitch:currentPitch,roll:currentRoll};
-  orbit.yaw=(orbit.yaw+dx)%(Math.PI*2);
-  orbit.pitch=Math.max(-.23,Math.min(.23,orbit.pitch+dy));
-  orbit.roll=Math.PI/18+(orbit.roll-Math.PI/18)*Math.exp(-Math.hypot(dx,dy)*4);
-  orbit.until=time+1.65;
+  orbit={pose:spinPose.turn(orbit?.pose||currentPose,dx,dy),until:time+1.65};
 });
-let currentYaw=.13,currentPitch=-.11,currentRoll=Math.PI/18;
 function follow(e){
   if(spin.dragging)return;
   if(!e.isPrimary||e.target?.closest?.('#tone-panel,#brand,#sound'))return;
@@ -263,18 +263,13 @@ function frame(now){
   shade.style.transform='translate(-50%,-50%) scale('+(1-lift*1.62-Math.abs(x)*.08)+')';
   shade.style.opacity=String(.9-lift*4);
   if(draw){
+    const goal=spinPose.face(yaw,pitch,roll);
     if(orbit&&!spin.dragging&&!spin.moving&&time>=orbit.until){
-      const delta=Math.atan2(Math.sin(yaw-orbit.yaw),Math.cos(yaw-orbit.yaw));
-      const ease=calm?1:1-Math.exp(-dt*5);
-      orbit.yaw+=delta*ease;
-      orbit.pitch+=(pitch-orbit.pitch)*ease;
-      orbit.roll+=(roll-orbit.roll)*ease;
-      if(Math.abs(delta)<.003&&Math.abs(orbit.pitch-pitch)<.003&&Math.abs(orbit.roll-roll)<.003)orbit=null;
+      orbit.pose=spinPose.settle(orbit.pose,goal,calm?1:1-Math.exp(-dt*5));
+      if(orbit.pose===goal)orbit=null;
     }
-    currentYaw=orbit?.yaw??yaw;
-    currentPitch=orbit?.pitch??pitch;
-    currentRoll=orbit?.roll??roll;
-    draw(currentYaw,currentPitch,currentRoll);
+    currentPose=orbit?.pose||goal;
+    draw(currentPose);
     still.hidden=true;
   }else {
     still.hidden=false;
@@ -282,8 +277,13 @@ function frame(now){
   }
   requestAnimationFrame(frame);
 }
-function startModel(){
-  openModel(canvas).then(fn=>{draw=fn}).catch(e=>console.warn('静止画で表示します',e));
+async function startModel(){
+  try{
+    const source=await readGuitarkun();
+    homeFinish=makeFinish(source);
+    homeFinish.apply(homeColor,homeWood);
+    draw=await openModel(canvas,source);
+  }catch(e){console.warn('静止画で表示します',e)}
 }
 canvas.addEventListener('webglcontextlost',e=>{e.preventDefault();draw=null});
 canvas.addEventListener('webglcontextrestored',startModel);

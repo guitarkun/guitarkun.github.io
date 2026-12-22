@@ -8,15 +8,18 @@
  const woodButtons=[...document.querySelectorAll('input[name=wood]')];
  const white='#f8fafd',originalWood='maple',originalFile='Guitarkun_v02.glb';
  let color=white,wood=originalWood,finish,source,draw,blobURL,pending;
- let yaw=.13,pitch=-.11;
+ let pose=spinPose.face();
+ connectFinish('studio',()=>({color,wood}),(nextColor,nextWood)=>{
+   color=nextColor;wood=nextWood;
+   if(finish)update(color);
+ });
  const normalNote=note.textContent;
  const label=get('#download-label'),original=get('#original'),defaultLabel=label.textContent;
  const notice=get('.hint');
- function front(){spin.stop();yaw=.13;pitch=-.11;render()}
- function render(){if(draw)draw(yaw,pitch,Math.PI/18)}
+ function front(){spin.stop();pose=spinPose.face();render()}
+ function render(){if(draw)draw(pose)}
  function rotate(dx,dy){
-   yaw=(yaw+dx)%(2*Math.PI);
-   pitch=Math.max(-.23,Math.min(.23,pitch+dy));
+   pose=spinPose.turn(pose,dx,dy);
    render();
  }
  const spin=attachSpin(canvas,()=>canvas.clientWidth,rotate);
