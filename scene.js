@@ -116,6 +116,7 @@ const pluck=(()=>{
   // Give the scene the first round of bandwidth. An early gesture starts
   // preparation synchronously, without waiting for the load event.
   window.addEventListener('load',()=>{
+    if(active)preloadImpact();
     if(active && !ready && !bank)raw=load('low').catch(()=>null);
   },{once:true});
   function pickStart(buffer) {
@@ -160,6 +161,7 @@ const pluck=(()=>{
     const mix=ctx.createGain();
     postAmp.connect(mix);
     rotary=attachRotary(ctx,mix,limiter);
+    impactBus=limiter;
     limiter.connect(master).connect(ctx.destination);
     const echo=ctx.createDelay(),send=ctx.createGain(),tone=ctx.createBiquadFilter();
     echo.delayTime.value=echoSeconds;send.gain.value=.13;tone.type='lowpass';tone.frequency.value=4200;
@@ -170,7 +172,7 @@ const pluck=(()=>{
     v.gate.gain.linearRampToValueAtTime(0,t+.018);
     v.source.stop(t+.019);
   }
-  function play(midi,at,level){
+  function playNote(midi,at,level){
     const group=bank.get(midi);
     if(!group)return;
     const index=takes.get(midi)||0;
@@ -198,7 +200,11 @@ const pluck=(()=>{
   }
   function status(on){
     active=on;
-    if(!on){live=false;ringingUntil=0;rotary?.reset()}
+    if(!on){
+      live=false;ringingUntil=0;rotary?.reset();
+      for(const src of impacts)src.stop();
+      impacts.clear();
+    }
     sound.setAttribute('aria-pressed',String(on));
     const label=document.documentElement.lang==='en'
       ? (on?'Turn guitar sound off':'Turn guitar sound on')
@@ -212,10 +218,11 @@ const pluck=(()=>{
   async function enable(token){
     if(!ctx)connect();
     const resumed=ctx.resume();
+    prepareImpact();
+    if(active)master.gain.setTargetAtTime(.84,ctx.currentTime,.005);
     if(!ready)ready=prepare().catch(err=>{ready=null;throw err});
     await Promise.all([resumed,ready,ToneRig.ready(),rotary.ready]);
     if(token!==generation||!active)return false;
-    master.gain.setTargetAtTime(.84,ctx.currentTime,.005);
     live=true;
     return true;
   }
@@ -242,7 +249,7 @@ const pluck=(()=>{
         takes.clear();
       }
       const t=ctx.currentTime+(preview?.024:.012);
-      [48,55,59,64].forEach((midi,i)=>play(midi,t+i*.052,.151*3.6));
+      [48,55,59,64].forEach((midi,i)=>playNote(midi,t+i*.052,.151*3.6));
       hit=time;
     }catch(err){
       fail(token,err);
@@ -250,11 +257,19 @@ const pluck=(()=>{
     }
   }
   sound.addEventListener('click',()=>startSound(false));
+  // Decode during the first drag, before a nearby wall can be hit.
+  play.addEventListener('pointerdown',e=>{
+    if(!active||!e.isPrimary||e.button!==0||impactBuffer)return;
+    try{
+      if(!ctx)connect();
+      prepareImpact();
+    }catch(err){fail(generation,err)}
+  });
   window.addEventListener('pointerup',e=>{
-    if(!active||ctx||e.target?.closest?.('#sound'))return;
+    if(!active||(live&&ctx.state==='running')||e.target?.closest?.('#sound'))return;
     const token=generation;
     enable(token).catch(err=>fail(token,err));
-  },{once:true});
+  });
   const trigger=async midi=>{
     if(!active)return;
     const token=generation;
@@ -262,32 +277,38 @@ const pluck=(()=>{
       if(!live||ctx.state!=='running'){
         if(!await enable(token))return;
       }
-      play(midi,ctx.currentTime+.009,.21*3.6);
+      playNote(midi,ctx.currentTime+.009,.21*3.6);
     }catch(err){fail(token,err)}
   };
   trigger.hover=midi=>{
     if(live&&ctx.state==='running')trigger(midi);
   };
-  // A palm-muted rake from the existing Strat attacks. Keep it separate
-  // from held notes so contact never cuts a ringing string short.
+  // Load the impact independently. Only the output limiter is shared:
+  // the dry recording should never pass through the amp, echo or rotary.
+  let impactData,impactBuffer,decoding,impactBus;
+  const impacts=new Set();
+  function preloadImpact(){
+    return impactData??=fetch('impact.mp3',{priority:'low'}).then(response=>{
+      if(!response.ok)throw Error('Impact unavailable');
+      return response.arrayBuffer();
+    }).catch(()=>{impactData=null;return null});
+  }
+  function prepareImpact(){
+    if(impactBuffer||decoding)return;
+    decoding=preloadImpact().then(data=>data&&ctx.decodeAudioData(data.slice(0)))
+      .then(buffer=>{impactBuffer=buffer})
+      .catch(()=>{impactData=null})
+      .finally(()=>{decoding=null});
+  }
   trigger.knock=force=>{
-    if(!active||!live||ctx.state!=='running')return;
-    const at=ctx.currentTime+.003;
-    for(const [i,midi] of [48,55,59].entries()){
-      const sample=bank.get(midi)?.[0];
-      if(!sample)continue;
-      const {buffer,offset}=sample;
-      const src=ctx.createBufferSource(),env=ctx.createGain();
-      const t=at+i*.005,level=(.08+.18*force)*(1-i*.22);
-      src.buffer=buffer;
-      src.playbackRate.value=.8+.18*force;
-      env.gain.setValueAtTime(0,t);
-      env.gain.linearRampToValueAtTime(level,t+.001);
-      env.gain.exponentialRampToValueAtTime(.0001,t+.062+.028*force);
-      src.connect(env).connect(bus);
-      src.onended=()=>{src.disconnect();env.disconnect()};
-      src.start(t,offset);src.stop(t+.095);
-    }
+    if(!active||!impactBuffer||ctx.state!=='running')return;
+    const src=ctx.createBufferSource(),volume=ctx.createGain();
+    src.buffer=impactBuffer;
+    volume.gain.value=.37*force;
+    src.connect(volume).connect(impactBus);
+    impacts.add(src);
+    src.onended=()=>{impacts.delete(src);src.disconnect();volume.disconnect()};
+    src.start();
   };
   trigger.rotate=(dx,dy)=>{
     if(live&&ctx.currentTime<ringingUntil)rotary.move(dx,dy);
@@ -350,16 +371,23 @@ connectFinish('home',()=>({color:homeColor,wood:homeWood}),(color,wood)=>{
 });
 // A brisk flick launches the home mascot. A slow drag, short turn or
 // release after braking still only rotates it. All velocities are px/s.
+// Vertical position is measured from the crossing under the model.
+// The camera crops differ, so calibrate 90 cm separately for each throw.
+const gravity=9.80665,restTime=1.6,riseTime=1.65;
 let flight=null;
 function toss(vx,vy,distance){
   const w=stage.clientWidth,speed=Math.hypot(vx,vy);
   if(!draw||!w||reduced.matches||distance<Math.max(32,Math.min(100,.1*w))||
     speed<Math.min(2100,2.2*w))return;
-  const unit=Math.min(w,innerHeight*1.2);
+  const unit=Math.min(w,innerHeight*1.2),h=stage.clientHeight;
+  const floor=shade.offsetTop,cy=stage.offsetTop,scale=tall.matches?.70:.83;
+  // Front-facing v02 extends 0.27 canvas heights below the pivot.
+  const ppm=Math.max(.09*h,floor-cy-.27*h*scale)/.90;
   const gain=Math.min(1.05,3.1*unit/speed);
   flight={x:flight?.x||0,y:flight?.y||0,scale:flight?.scale||1,
-    vx:vx*gain,vy:vy*gain,age:0,lastHit:-1,unit,w,h:stage.clientHeight,
-    cx:stage.offsetLeft,cy:stage.offsetTop,bounds:{}};
+    vx:vx*gain,vy:Math.max(-6*ppm,Math.min(6*ppm,vy*gain)),
+    age:0,lastHit:-1,unit,w,h,cx:stage.offsetLeft,cy,floor,ppm,
+    target:scale,bounds:{},phase:'air',landed:0};
 }
 function resetFlight(){flight=null}
 window.addEventListener('resize',resetFlight);
@@ -368,48 +396,103 @@ document.addEventListener('visibilitychange',resetFlight);
 play.addEventListener('pointerdown',e=>{
   if(flight&&e.isPrimary&&e.button===0){
     flight.vx=flight.vy=0;
-    flight.age=1.2;
+    orbit={pose:currentPose,until:time+1.65};
+    flight.phase='held';
+    flight.landed=0;
   }
 });
-function advanceFlight(dt,lift){
+function smooth(t){
+  t=Math.max(0,Math.min(1,t));
+  return t*t*(3-2*t);
+}
+function flightPose(f,goal){
+  if(f.phase==='return')return spinPose.settle(f.down,goal,smooth(f.rise/riseTime));
+  if(!f.landed)return orbit?.pose||goal;
+  // Let the body tip over its lower edge, rock and come to rest.
+  const t=f.age-f.landed;
+  const rock=.23*Math.exp(-5*t)*Math.sin(19*t);
+  const down=spinPose.face(f.side*.16,-1.06+rock,-.055*f.side+rock*f.side*.4);
+  return spinPose.settle(f.contact,down,smooth(t/.5));
+}
+function advanceFlight(dt){
   const f=flight;
   if(!f)return;
   if(!draw||reduced.matches){resetFlight();return}
-  if(!spin.held)f.age+=dt;
-  const returning=f.age>=1.2;
-  // Ease slightly into the distance to leave room on narrow screens.
-  if(!spin.held){
-    const target=returning?1:(tall.matches?.70:.83);
-    f.scale+=(target-f.scale)*(1-Math.exp(-dt*(returning?6:16)));
-    if(returning){
-      // Critically damped spring, integrated exactly over this frame.
-      const k=8,decay=Math.exp(-k*dt);
-      const ax=f.vx+k*f.x,ay=f.vy+k*f.y;
-      f.x=(f.x+ax*dt)*decay;f.y=(f.y+ay*dt)*decay;
-      f.vx=(f.vx-k*ax*dt)*decay;f.vy=(f.vy-k*ay*dt)*decay;
-      if(f.age>2.9){resetFlight();return}
-    }else{
-      const decay=Math.exp(-1.25*dt),step=(1-decay)/1.25;
-      f.x+=f.vx*step;f.y+=f.vy*step;
-      f.vx*=decay;f.vy*=decay;
+  if(f.phase==='held'&&!spin.held)f.phase='air';
+  if(f.phase==='rest'){
+    f.wait+=dt;
+    if(f.wait>=restTime){
+      f.phase='return';f.rise=0;f.down=currentPose;
+      f.fromX=f.x;f.fromY=f.y;
     }
+    return;
+  }
+  if(f.phase==='return'){
+    f.rise+=dt;
+    const p=smooth(f.rise/riseTime);
+    f.x=f.fromX*(1-p);f.y=f.fromY*(1-p);
+    f.scale=f.target+(1-f.target)*p;
+    if(p===1){orbit=null;resetFlight();return}
+  }else if(f.phase!=='held'){
+    f.age+=dt;
+    f.scale+=(f.target-f.scale)*(1-Math.exp(-dt*16));
   }
   const b=f.bounds,hw=f.w*f.scale/2,hh=f.h*f.scale/2;
-  const cy=f.cy-lift*1.6*f.h;
   const left=2-f.cx-b.left*hw,right=innerWidth-2-f.cx-b.right*hw;
-  const top=2-cy-b.top*hh,bottom=innerHeight-2-cy-b.bottom*hh;
+  const top=2-f.cy-b.top*hh,bottom=f.floor-f.cy-b.bottom*hh;
+  if(f.phase==='return'||f.phase==='held'){
+    f.x=Math.max(left,Math.min(right,f.x));
+    f.y=Math.max(top,Math.min(bottom,f.y));
+    return;
+  }
+  // Ballistic motion with short substeps only for collisions. No air
+  // damping on the vertical axis. Floor impacts absorb most of the energy.
   let impact=0;
-  if((f.x<left&&f.vx<0)||(f.x>right&&f.vx>0)){
-    impact=Math.abs(f.vx);f.vx*=-.68;
+  const n=Math.ceil(dt*180)||1,step=dt/n,g=gravity*f.ppm;
+  for(let i=0;i<n;i++){
+    f.x+=f.vx*step;
+    if((f.x<left&&f.vx<0)||(f.x>right&&f.vx>0)){
+      impact=Math.max(impact,Math.abs(f.vx)/(2.7*f.unit));
+      f.vx*=-.53;
+    }
+    f.x=Math.max(left,Math.min(right,f.x));
+    if(f.phase==='roll'){
+      f.y=bottom;
+      f.vx=Math.sign(f.vx)*Math.max(0,Math.abs(f.vx)-step*1.75*f.unit);
+      continue;
+    }
+    f.y+=f.vy*step+.5*g*step*step;
+    f.vy+=g*step;
+    if(f.y<top){
+      f.y=top;
+      if(f.vy<0){
+        impact=Math.max(impact,-f.vy/(5*f.ppm));
+        f.vy*=-.46;
+      }
+    }
+    if(f.y>=bottom){
+      f.y=bottom;
+      if(f.vy<0)continue;
+      if(!f.landed){
+        spin.stop();
+        f.landed=f.age;
+        f.contact=currentPose;
+        f.side=Math.sign(f.vx)||1;
+      }
+      impact=Math.max(impact,f.vy/(5*f.ppm));
+      f.vx*=.63;
+      f.vy*=-.29;
+      if(-f.vy<.47*f.ppm){
+        f.phase='roll';f.vy=0;
+      }
+    }
   }
-  if((f.y<top&&f.vy<0)||(f.y>bottom&&f.vy>0)){
-    impact=Math.max(impact,Math.abs(f.vy));f.vy*=-.68;
-  }
-  f.x=Math.max(left,Math.min(right,f.x));
-  f.y=Math.max(top,Math.min(bottom,f.y));
-  if(!returning&&impact>.22*f.unit&&f.age-f.lastHit>.11){
+  if(impact>.13&&f.age-f.lastHit>.09){
     f.lastHit=f.age;
-    pluck.knock(Math.min(1,impact/(2.5*f.unit)));
+    pluck.knock(Math.min(1,impact));
+  }
+  if(f.phase==='roll'&&!f.vx&&f.age-f.landed>=.94){
+    f.phase='rest';f.wait=0;
   }
 }
 let orbit=null,currentPose=spinPose.face();
@@ -468,7 +551,8 @@ document.querySelectorAll('nav a').forEach((link,i)=>{
   link.addEventListener('blur',center);
 });
 function frame(now){
-  const dt=Math.min(.06,(now-prev)*.001);prev=now;time+=dt;
+  const elapsed=Math.max(0,(now-prev)*.001);
+  const dt=Math.min(.06,elapsed);prev=now;time+=dt;
   pluck.update();
   idle();
   const speed=mobile?(pointer!==null||time<holdUntil?12:tilt?7:3.15):8.4;
@@ -483,14 +567,15 @@ function frame(now){
   // Keep the neck close to ten degrees on screen even when the perspective changes.
   const incline=10*Math.PI/180+.009*wave+.025*y+.012*x+(calm?0:(tall.matches?.04:.1)*jump);
   const roll=Math.atan((Math.tan(incline)*Math.cos(yaw)+Math.sin(yaw)*Math.sin(pitch))/Math.cos(pitch));
-  const lift=calm?0:wave*.012+jump*.055;
+  const hover=flight?(flight.phase==='return'?smooth(flight.rise/riseTime):0):1;
+  const lift=calm?0:hover*(wave*.012+jump*.055);
   if(draw){
     const goal=spinPose.face(yaw,pitch,roll);
-    if(orbit&&!spin.held&&!spin.moving&&(time>=orbit.until||flight?.age>=1.2)){
+    if(!flight&&orbit&&!spin.held&&!spin.moving&&time>=orbit.until){
       orbit.pose=spinPose.settle(orbit.pose,goal,calm?1:1-Math.exp(-dt*5));
       if(orbit.pose===goal)orbit=null;
     }
-    currentPose=orbit?.pose||goal;
+    if(flight?.phase!=='rest')currentPose=flight?flightPose(flight,goal):(orbit?.pose||goal);
     draw(currentPose,flight?.bounds);
     if(!still.hidden){
       still.hidden=true;
@@ -500,14 +585,15 @@ function frame(now){
     still.hidden=false;
     still.style.transform='rotateY('+x*26+'deg) rotateX('+(-y*18)+'deg) rotate('+(.195-incline)+'rad)';
   }
-  advanceFlight(dt,lift);
+  advanceFlight(Math.min(.15,elapsed));
   const fx=flight?.x||0,fy=flight?.y||0,scale=flight?.scale||1;
   const height=flight?clamp(-fy/innerHeight):0;
+  const grounded=flight?.phase==='rest'||flight?.phase==='roll';
   stage.style.transform='translate(-50%,'+(-50-lift*160)+'%)'+
     (flight?' translate('+fx+'px,'+fy+'px) scale('+scale+')':'');
   shade.style.transform='translate(-50%,-50%) translateX('+fx+'px) scale('+
-    ((1-lift*1.62-Math.abs(x)*.08)*scale*(1-height*.62))+')';
-  shade.style.opacity=String(Math.min(1,.9-lift*4-height));
+    ((1-lift*1.62-Math.abs(x)*.08*hover)*scale*(1-height*.62))+')';
+  shade.style.opacity=String(grounded?1:Math.min(1,.9-lift*4-height));
   requestAnimationFrame(frame);
 }
 async function startModel(){
