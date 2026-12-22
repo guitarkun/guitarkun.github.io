@@ -5,8 +5,8 @@
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <link rel="preload" as="image" href="still-v02.webp" fetchpriority="high">
 <link rel="preload" as="image" href="mark.webp" fetchpriority="high">
-<script defer src="viewer-v2.js" fetchpriority="high"></script>
-<script defer src="studio.js?v=flow1" fetchpriority="high"></script>
+<script defer src="viewer-v2.js?v=depth3" fetchpriority="high"></script>
+<script defer src="studio.js?v=pick1" fetchpriority="high"></script>
 <link rel="preload" href="v02-delta.bin" as="fetch" crossorigin fetchpriority="high">
 <title>ギターくんの着せ替え・3Dモデル配布｜ギターの妖精 ギターくん</title>
 <meta name="description" content="ギターくんのボディカラーと指板を選んで、着せ替えた3DモデルをGLB形式でダウンロードできます。">
@@ -17,102 +17,225 @@
 <meta name="theme-color" content="#4673b7">
 <style id="page-css">
 *{box-sizing:border-box}
-:root{--ink:#1b2540;--blue:#2e57c7;--muted:#56627c;--edge:#d5dae8;--gutter:clamp(24px,5vw,114px);font:600 16px/1.45 system-ui,-apple-system,"Hiragino Sans","Yu Gothic",sans-serif;color:var(--ink);background:#4875ba}
-body{margin:0;min-height:100vh;min-height:100svh;isolation:isolate;display:flex;flex-direction:column}
-.defs{position:absolute}
-.street,.street::before,.street::after{inset:0;position:fixed;pointer-events:none}
-.street{z-index:-1;overflow:hidden}
-.street::before,.street::after{content:"";display:block}
-.street::before{inset:-18px;background:url(shibuya.webp) 50% 95%/cover;filter:blur(7px) saturate(.78) contrast(.88)}
-.street::after{background:linear-gradient(180deg,#1a39735c,transparent 30%,#1a1e5c30 63%,#17153675),radial-gradient(ellipse at 75% 45%,#ffe2e62e,transparent 70%)}
-a,button,input,label{touch-action:manipulation;-webkit-tap-highlight-color:transparent}
-button,input{font:inherit;color:inherit}
-button{background:none;border:0;padding:0;cursor:pointer}
-a{color:inherit;text-decoration:none}
-svg{fill:none;stroke:currentColor;stroke-linecap:round;stroke-linejoin:round;stroke-width:1.8;width:1.35em}
-header{display:flex;align-items:center;justify-content:space-between;position:absolute;top:0;left:0;width:100%;z-index:1;color:#fff;padding:max(30px,env(safe-area-inset-top)) var(--gutter) 0}
-.logo{width:clamp(130px,12vw,196px);margin-left:1.2vw;filter:drop-shadow(0 2px 8px #101d4830)}
-.logo img{display:block;filter:url(#whiteInk);width:100%;height:auto}
-.back,.reset,.hint,#download,.picker{display:flex;align-items:center;justify-content:center;gap:.45em}
-.back{font-size:.89rem;min-height:44px;text-shadow:0 1px 5px #12194a80}
-.back svg{transition:transform .2s}
-.back:hover svg{transform:translateX(-4px)}
-main{width:100%;margin:auto;max-width:2000px;padding:clamp(108px,12vh,145px) var(--gutter) clamp(45px,9vh,130px) 1vw;display:grid;grid-template-columns:minmax(0,1fr) clamp(346px,29vw,430px);align-items:center;gap:1vw}
-.display{display:grid;place-items:center;position:relative;align-self:center;min-width:0}
-.preview{position:relative;width:min(100%,118vh);aspect-ratio:1.6;filter:drop-shadow(-4px 12px 17px #231f532f)}
-.preview>*{position:absolute;inset:0;width:100%;height:100%;user-select:none}
-canvas{display:block;touch-action:none;cursor:grab;border-radius:10%}
-canvas:active{cursor:grabbing}
-.hint[hidden]{display:none}
-.hint{position:absolute;top:91%;color:white;text-shadow:0 1px 4px #1d2340;min-height:32px;padding:5px 14px;font-size:.8rem;letter-spacing:.03em;border-radius:24px;background:#16234159;backdrop-filter:blur(7px);pointer-events:none}
-.hint svg{width:24px}
-.panel{border-radius:25px;background:rgba(252,253,255,.96);padding:clamp(24px,2.2vw,38px);box-shadow:0 12px 58px #16234629,0 2px 6px #36295e12}
-.topline,.custom{display:flex;align-items:center;justify-content:space-between}
-.version{font-size:.76rem;color:var(--blue);font-weight:800;letter-spacing:.14em}
-.reset{color:var(--muted);font-size:.78rem;padding:10px 0;margin:-8px 0}
-.reset:hover{color:var(--blue)}
-h1{margin:10px 0 clamp(22px,3vh,35px);font-size:clamp(1.4rem,1.8vw,1.7rem);letter-spacing:-.035em;line-height:1.35}
-fieldset,legend{margin:0;padding:0;border:0;min-width:0}
-fieldset+fieldset{margin-top:23px}
-legend{font-size:.93rem;font-weight:700;margin-bottom:10px}
-label{position:relative;cursor:pointer}
-input[type=radio],input[type=color]{position:absolute;inset:0;width:100%;height:100%;margin:0;opacity:0;cursor:pointer;z-index:1}
-.swatches{display:flex;justify-content:space-between;gap:2px;margin:-3px}
-.swatches label{flex:1;max-width:46px;aspect-ratio:1}
-.swatches span{display:block;position:absolute;inset:5px;background:var(--color);border-radius:50%;box-shadow:inset 0 0 0 1px #1519331a;transition:transform .15s}
-.swatches :checked+span{outline:2px solid var(--blue);outline-offset:2px}
-.custom{margin-top:12px;font-size:.83rem;color:var(--muted)}
-.picker{gap:8px;min-height:38px}
-.wheel{width:21px;height:21px;border-radius:50%;background:conic-gradient(#fa6689,#ffce61,#67e09d,#52c9fa,#7765ed,#fa6689);box-shadow:inset 0 0 0 1px #15193315}
-.wheel::after{content:"";display:block;width:11px;height:11px;border-radius:50%;background:var(--choice,#f8fafd);transform:translate(5px,5px)}
-#hex{border:1px solid var(--edge);background:#fff;width:96px;border-radius:8px;text-align:center;font:500 .92rem/1.5 ui-monospace,monospace;letter-spacing:.03em;height:36px;color:var(--ink)}
-.boards{display:grid;grid-template-columns:1fr 1fr;gap:9px}
-.boards span{border-radius:12px;display:flex;justify-content:center;align-items:center;gap:8px;min-height:52px;font-size:.84rem;color:var(--muted);background:white;box-shadow:inset 0 0 0 1px var(--edge)}
-.boards :checked+span{box-shadow:inset 0 0 0 2px var(--blue);background:#eef3ff;color:#244ba9}
-.boards i{width:24px;height:24px;border-radius:50%;background:repeating-linear-gradient(165deg,#843e1615 0 1px,#ffffff18 1px 2px,transparent 2px 4px),linear-gradient(65deg,var(--grain),var(--light),var(--grain));box-shadow:inset 0 0 0 1px #58300e17}
-.maple{--grain:#dfb279;--light:#ffe3b5}
-.rosewood{--grain:#432419;--light:#965433}
-#download{min-height:54px;font-weight:700;margin-top:30px;background:var(--blue);color:white;border-radius:14px;gap:10px;transition:background .18s,transform .18s}
-#download[aria-disabled=true]{opacity:.55;pointer-events:none}
-#download:active{transform:scale(.98)}
-#note{text-align:center;font-size:.78rem;color:var(--muted);font-weight:500;margin:12px 0 0}
-:focus-visible,.swatches input:focus-visible+span,.boards input:focus-visible+span,.picker:focus-within{outline:3px solid #162756;outline-offset:4px}
-@media(hover:hover){.swatches label:hover span{transform:scale(1.09)}#download:hover{background:#1e46b0}.boards label:hover span,.picker:hover{color:var(--blue)}}
-@media(max-width:850px), (max-aspect-ratio:9/10){
- :root{--gutter:clamp(14px,4.2vw,36px)}
- .street::before{background-image:url(shibuya-tall.webp);background-position:50% 76%;filter:blur(4px) contrast(.94) saturate(.87)}
- header{position:relative;padding-top:max(16px,env(safe-area-inset-top))}
- .logo{width:clamp(112px,30vw,154px);margin-left:3vw}
- .back{font-size:.8rem}
- main{width:100%;display:flex;flex-direction:column;justify-content:center;padding:0 0 max(18px,env(safe-area-inset-bottom));gap:0}
- .display{width:100%;margin:0 auto;min-height:clamp(208px,34svh,450px)}
- .preview{width:min(98%,70svh,740px);margin:-8px auto 8px}
- .hint{top:auto;bottom:6%;min-height:26px;font-size:.74rem;background:#12234652;padding:4px 12px}
- .hint svg{width:21px}
- .panel{width:min(465px,100% - var(--gutter)*2);padding:21px clamp(18px,5.8vw,32px) 18px;border-radius:22px}
- h1{font-size:1.32rem;margin:5px 0 17px}
- fieldset+fieldset{margin-top:12px}
- legend{font-size:.86rem;margin-bottom:8px}
- .boards span{min-height:46px}
- .custom{margin-top:7px}
- #hex{font-size:16px}
- #download{margin-top:19px;min-height:50px}
- #note{margin-top:8px}
+:root{
+ --ink:#222340;--muted:#565973;--gutter:clamp(36px,5vw,130px);
+ --snap:cubic-bezier(.2,.83,.25,1.36);--choice:#f8fafd;
+ color:var(--ink);background:#507fc2;
+ font:600 16px/1.4 "Helvetica Neue",Arial,"Hiragino Kaku Gothic ProN","Yu Gothic UI","Noto Sans CJK JP",sans-serif
 }
-@media(max-width:370px){.boards span{font-size:.74rem;gap:4px}.boards i{width:18px;height:18px}.panel{padding:16px}.swatches span{inset:4px}h1{font-size:1.16rem}}
-@media(prefers-reduced-motion:reduce){*{transition:none!important}}
-#original:not([hidden]){display:block;font-size:.82rem;color:var(--blue);text-underline-offset:3px;text-decoration:underline;text-align:center;padding:9px 0 6px}
+body,h1,p,fieldset,legend{margin:0;padding:0;border:0}
+[hidden]{display:none!important}
+.defs{position:absolute}
+a,button,input,label{touch-action:manipulation;-webkit-tap-highlight-color:transparent}
+button,input{font:inherit;color:inherit;border:0;padding:0;background:none}
+button,a,label{cursor:pointer}
+button:disabled{cursor:default;opacity:.32}
+a{color:inherit;text-decoration:none}
+svg{display:block;fill:none;stroke:currentColor;stroke-linecap:round;stroke-linejoin:round;stroke-width:1.9;width:1.35em;flex:none}
+button,a,.picker,.boards span,h1,.hint{display:flex;align-items:center;justify-content:center;gap:.44em}
+button,a,.picker,.boards span{transition:background-color .2s,box-shadow .2s,color .2s,transform .22s var(--snap)}
+button:enabled:active,a:active,.picker:active,.boards label:active span{transform:scale(.96);transition-duration:65ms}
+
+/* The city, logo and live model share the home page's optical pass.
+   Paint controls stay outside it, so the samples remain color-accurate. */
+main{
+ --panel:clamp(374px,32vw,482px);--edge:max(var(--gutter),(100vw - 2000px)/2 + 64px);
+ display:grid;isolation:isolate;position:relative;min-height:100vh;min-height:100svh;
+ grid-template-columns:1fr calc(var(--panel) + var(--edge));overflow:clip
+}
+.exposure{grid-area:1/1/2/3;position:relative;display:grid;grid-template-columns:subgrid;filter:url(#lens);isolation:isolate;overflow:hidden}
+.sky,.exposure::before,.exposure::after,main::before,main::after{
+ position:absolute;inset:0;width:100%;height:100%;pointer-events:none
+}
+.sky{z-index:-3;object-fit:cover;object-position:50% 100%;filter:contrast(.9) brightness(.985) saturate(.84)}
+.exposure::before{content:"";z-index:-2;background:linear-gradient(#192f6644,transparent 25%,transparent 68%,#15163e55),radial-gradient(ellipse 55% 27% at 41% 78%,#ffd9e32c,transparent)}
+main::before,main::after{content:"";z-index:1}
+main::before{background:radial-gradient(ellipse 57% 70% at 82% 23%,#ffd9ae21,transparent 80%),radial-gradient(ellipse 73% 74% at 50% 46%,transparent 44%,#271d4214 76%,#1b15363b 100%)}
+main::after{
+  background-image:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='192' height='192'%3E%3Cfilter id='g' x='0' y='0' width='100%25' height='100%25' color-interpolation-filters='sRGB'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='.78' numOctaves='3' stitchTiles='stitch'/%3E%3CfeColorMatrix values='1.7 0 0 0 -.35 1.7 0 0 0 -.35 1.7 0 0 0 -.35 0 0 0 0 1'/%3E%3C/filter%3E%3Cpath fill='%23808080' filter='url(%23g)' d='M0 0H192V192H0Z'/%3E%3C/svg%3E");
+  mix-blend-mode:overlay;opacity:.068
+}
+header{
+ position:absolute;inset:max(32px,env(safe-area-inset-top)) var(--gutter) auto;display:flex;
+ align-items:center;justify-content:space-between;z-index:2;color:#fff
+}
+.logo{width:clamp(146px,13.4vw,216px);margin-left:1.4%;filter:drop-shadow(0 3px 7px #16275666)}
+.logo img{display:block;filter:url(#whiteInk);width:100%;height:auto}
+.back{min-height:44px;font-size:.96rem;text-shadow:0 1px 6px #101437b0;font-weight:750}
+.back svg{transition:transform .2s}
+.display{grid-area:1/1;display:grid;place-items:center;position:relative;min-width:0;padding:48px 0 0 max(1vw,(100vw - 2000px)/2)}
+.display::before{
+ content:"";position:absolute;width:65%;height:6%;left:14%;top:86%;pointer-events:none;
+ background:radial-gradient(ellipse closest-side,#2a204686,transparent);filter:blur(9px);mix-blend-mode:multiply
+}
+.preview{width:min(100%,120svh);aspect-ratio:1.6;position:relative;filter:drop-shadow(0 8px 14px #2822582b)}
+.preview>*{position:absolute;inset:0;width:100%;height:100%;user-select:none}
+canvas{display:block;touch-action:none;cursor:grab;border-radius:12%}
+canvas:active{cursor:grabbing}
+.hint{position:absolute;bottom:9%;padding:.5em 1em;border-radius:2em;background:#171737b8;font-size:.84rem;color:white}
+.panel{
+ grid-area:1/2;z-index:3;position:relative;isolation:isolate;align-self:center;
+ width:var(--panel);margin:104px var(--edge) 48px 0;
+ padding:clamp(26px,2.3vw,38px);border-radius:36px;
+ background:rgba(254,254,255,.87);backdrop-filter:blur(26px) saturate(1.28);
+ box-shadow:inset 0 0 0 1.5px #ffffffdc,0 28px 70px -22px #191e514a,0 3px 14px #23244f17
+}
+.panel::before{content:"";position:absolute;inset:1px;z-index:-1;pointer-events:none;border-radius:inherit;
+ background:radial-gradient(ellipse 90% 47% at var(--focus,12%) 20%,var(--choice),transparent);opacity:.21}
+.topline,.custom,.file{display:flex;align-items:center}
+.topline{gap:3px;margin-bottom:clamp(20px,3.2vh,36px)}
+h1{margin-right:auto;font-weight:900;font-size:clamp(1.65rem,2.04vw,2.05rem);letter-spacing:-.045em;gap:.22em;transform:skewX(-7deg);-webkit-text-stroke:.022em}
+.badge{width:1.65em;transform:skewX(7deg);margin-left:-.14em}
+.badge use,.face{transition:fill .18s,stroke .18s}
+.face{stroke:var(--on-paint,currentColor)}
+.topline button{height:44px;min-width:42px;border-radius:22px;color:var(--muted);font-size:.84rem;font-weight:700}
+.reset{padding:0 10px;margin-right:-7px}
+#undo svg{width:19px}
+fieldset{min-width:0;position:relative}
+fieldset+fieldset{margin-top:clamp(20px,3vh,32px)}
+legend{font-size:1.02rem;line-height:1.4;font-weight:800;letter-spacing:.015em}
+label{position:relative}
+input[type=radio],input[type=color]{position:absolute;inset:0;width:100%;height:100%;margin:0;opacity:0;cursor:pointer;z-index:1}
+.swatches{display:flex;margin:13px -1% 9px}
+.swatches label{width:calc(100% / 7);min-height:44px;display:grid;place-items:center;isolation:isolate}
+.swatches svg{width:96%;overflow:visible;transition:transform .25s var(--snap);filter:drop-shadow(0 2px 1px #14173321)}
+.swatches .ring{fill:none;stroke-width:0;stroke:var(--ink);transform-origin:50% 50%;transition:transform .23s var(--snap),stroke-width .16s}
+.swatches input:checked+svg .ring{transform:scale(1.155);stroke-width:2}
+.swatches .check{transform-origin:center;transform:scale(.45);opacity:0;transition:transform .25s var(--snap),opacity .14s}
+.swatches :checked+svg .check{transform:scale(1);opacity:1}
+.swatches label:last-child .check{stroke:white}
+.swatches label::before{content:"";position:absolute;inset:-18%;z-index:-1;pointer-events:none;border-radius:50%;background:radial-gradient(closest-side,var(--color),transparent);opacity:0;transform:scale(.5)}
+.swatches label:has(:checked)::before{animation:radiate .55s ease-out}
+@keyframes radiate{from{opacity:.85;transform:scale(.5)}to{opacity:0;transform:scale(1.4)}}
+.swatches label:active svg{transform:scale(.86);transition-duration:65ms}
+.custom{font-size:.88rem;color:var(--muted);gap:.6rem;min-height:44px}
+.picker{gap:8px;min-height:44px;color:var(--ink);margin-right:auto}
+.wheel{display:grid;place-items:center;width:23px;height:23px;border-radius:50%;background:conic-gradient(#fe7089,#ffcf64,#73e3ad,#57c2fa,#906cef,#fe7089);box-shadow:inset 0 0 0 1px #15193310;transition:transform .4s}
+.wheel::after{content:"";width:12px;height:12px;background:white;border-radius:50%;background:var(--choice)}
+.picker[aria-current] .wheel{outline:2px solid var(--ink);outline-offset:2px}
+#color-name{font-size:.8rem}
+#hex{width:99px;height:39px;border-radius:12px;text-align:center;font:600 .95rem/1.5 ui-monospace,Consolas,monospace;background:#ffffffac;box-shadow:inset 0 0 0 1px #32355c24;letter-spacing:.02em}
+#hex[aria-invalid]{outline:2px solid #ad2442}
+#code-error{position:absolute;top:100%;right:0;font-size:.73rem;color:#9b183a}
+.boards{display:grid;grid-template-columns:1fr 1fr;gap:12px;margin-top:12px}
+.boards span{position:relative;background:#ffffff96;border-radius:17px;font-size:.92rem;color:var(--muted);flex-direction:column;gap:9px;padding:6px 6px 10px;box-shadow:inset 0 0 0 1px #22264922}
+.boards i{position:relative;display:block;width:100%;height:clamp(41px,5.5vh,56px);overflow:hidden;border-radius:12px;background:var(--base);box-shadow:inset 0 1px 5px #2a0e002e}
+.boards i::before{content:"";position:absolute;inset:-250%;transform:rotate(-90deg);background:var(--grain) center/260px 350px;mix-blend-mode:multiply}
+.boards i::after{content:"";position:absolute;inset:0;background:
+ linear-gradient(90deg,transparent 23%,#261c1a65 23%,#e3e1df 24%,white 24.4%,#827f85 25%,transparent 26%,transparent 73%,#261c1a65 73%,#e3e1df 74%,white 74.4%,#827f85 75%,transparent 76%),
+ repeating-linear-gradient(transparent 0 calc(100% / 6 - 1.35px),#3c2a2566 calc(100% / 6 - 1.35px),#fff9  calc(100% / 6 - .8px),transparent calc(100% / 6)) 0 4px}
+.boards b{position:absolute;left:50%;top:50%;transform:translate(-50%,-50%);height:22%;aspect-ratio:1;border-radius:50%;background:var(--dot);box-shadow:0 0 0 .7px #30221950}
+.maple{--base:#fff5e5;--dot:#38271f}
+.rosewood{--base:#723e38;--dot:#fff9ef}
+.boards input:checked+span{color:var(--ink);background:white;box-shadow:inset 0 0 0 2px var(--ink),0 4px 11px #26234510}
+#download{height:58px;background:var(--ink);color:white;font-weight:750;margin-top:clamp(23px,3.8vh,38px);border-radius:19px;gap:10px;letter-spacing:.02em;box-shadow:0 6px 15px #15163924,inset 0 1px 0 #fff4}
+#download[aria-disabled=true]{opacity:.6;pointer-events:none}
+#download svg{width:22px;stroke-width:2}
+.done,#download[data-state=sent] .arrow{display:none}
+#download[data-state=sent] .done{display:block;stroke-dasharray:24;animation:draw .28s ease-out}
+@keyframes draw{from{stroke-dashoffset:24}}
+#download[data-state=sent]{background:#165b56}
+#download[data-state=error]{background:#8e3242}
+.file{height:24px;margin-top:13px;justify-content:center;gap:1em;font-size:.79rem;color:var(--muted)}
+#note{font-weight:600;letter-spacing:.06em}
+#original{min-height:40px;text-decoration:underline;text-underline-offset:.22em}
+:focus-visible,.swatches input:focus-visible+svg,.boards input:focus-visible+span,.picker:focus-within{outline:3px solid #4257d1;outline-offset:3px}
+header :focus-visible,canvas:focus-visible{outline-color:white}
+@media(hover:hover){
+ .back:hover svg{transform:translateX(-4px)}
+ .topline button:enabled:hover,.picker:hover,#hex:hover{background-color:#fff}
+ .picker:hover .wheel{transform:rotate(110deg)}
+ .swatches label:hover:not(:active) svg{transform:translateY(-8%) rotate(-7deg) scale(1.07)}
+ .boards label:not(:active):hover span{transform:translateY(-2px);background-color:white}
+ #download:hover{background-color:#37385d}
+ #download:hover .arrow{animation:bob .65s ease-in-out infinite alternate}
+ @keyframes bob{to{transform:translateY(2px)}}
+}
+.exposure picture{display:contents}
+@media(max-height:760px) and (min-aspect-ratio:1/1){
+ .panel{margin-top:76px;margin-bottom:24px;padding:24px 28px 22px}
+ header{top:20px}
+ .logo{width:142px}
+ .topline{margin-bottom:12px}
+ .swatches{margin-top:7px;margin-bottom:3px}
+ fieldset+fieldset{margin-top:14px}
+ .boards{margin-top:8px}
+ #download{margin-top:20px;height:52px}
+ .file{margin-top:10px}
+}
+@media(max-width:850px), (max-aspect-ratio:9/10){
+ :root{--gutter:clamp(14px,4.2vw,38px)}
+ main{--panel:min(472px,100vw - var(--gutter)*2);grid-template-columns:100%;grid-template-rows:minmax(244px,1fr) auto}
+ .exposure{grid-area:1/1/3/2;grid-template-rows:subgrid}
+ .sky{height:142%;top:-42%;object-position:50% 90%}
+ header{top:max(14px,env(safe-area-inset-top))}
+ .logo{width:clamp(112px,30vw,158px);margin-left:3vw}
+ .back{font-size:.84rem}
+ .display{padding:48px 0 0;width:100%;height:100%}
+ .display::before{display:none}
+ .preview{width:min(97%,68svh,760px);margin:-8% auto}
+ .hint{bottom:3%;font-size:.76rem}
+ .panel{grid-area:2/1;margin:0 auto max(env(safe-area-inset-bottom),clamp(16px,3svh,36px));padding:clamp(18px,4.9vw,25px) clamp(19px,5.5vw,30px) 17px;border-radius:29px}
+ h1{font-size:1.6rem}
+ .topline{margin-bottom:14px}
+ legend{font-size:.94rem}
+ .swatches{margin-top:8px;margin-bottom:2px}
+ .custom{gap:8px;font-size:.82rem}
+ #hex{font-size:16px;width:91px}
+ fieldset+fieldset{margin-top:15px}
+ .boards{gap:10px;margin-top:9px}
+ .boards i{height:clamp(34px,4.8svh,46px)}
+ .boards span{padding:5px 5px 8px;gap:6px;font-size:.84rem;border-radius:15px}
+ #download{height:51px;margin-top:20px;font-size:.94rem;border-radius:16px}
+ .file{margin-top:9px}
+}
+@media(max-width:370px){
+ .panel{padding:14px 16px}
+ #color-name{display:none}
+ .file{gap:7px;font-size:.73rem}
+ .reset{padding:0 5px;font-size:.78rem}
+ h1{font-size:1.35rem}
+}
+@media(max-height:705px) and (max-width:850px){
+ main{grid-template-rows:minmax(205px,1fr) auto}
+ .panel{margin-bottom:max(12px,env(safe-area-inset-bottom));padding-block:12px}
+ header{top:max(8px,env(safe-area-inset-top))}
+ .topline{margin-bottom:5px}
+ .swatches{margin-block:5px 0}
+ .boards i{height:30px}
+ fieldset+fieldset{margin-top:12px}
+ #download{margin-top:14px;height:48px}
+ .file{margin-top:7px}
+}
+@media(orientation:landscape) and (max-height:540px) and (min-width:640px){
+ main{--panel:clamp(315px,43vw,400px);--edge:2.5vw;grid-template-columns:1fr calc(var(--panel) + var(--edge));grid-template-rows:auto}
+ .exposure{grid-area:1/1/2/3;grid-template-rows:1fr}
+ .sky{top:0;height:100%}
+ .panel{grid-area:1/2;margin:12px var(--edge) 12px 0;padding:12px 20px}
+ .display{padding:0}
+ .preview{width:98%}
+ header{right:calc(var(--panel) + var(--edge) + 1vw);top:8px;left:2vw}
+ .logo{width:110px}
+ h1{font-size:1.35rem}
+ .topline{margin-bottom:3px}
+ .swatches{margin-block:5px 0}
+ .boards i{height:26px}
+ fieldset+fieldset{margin-top:10px}
+ #download{margin-top:12px;height:44px}
+ .file{margin-top:6px}
+}
+@supports not (grid-template-columns:subgrid){
+ .exposure{grid-template-columns:1fr calc(var(--panel) + var(--edge))}
+ @media(max-width:850px),(max-aspect-ratio:9/10){
+ .exposure{grid-template-columns:1fr;grid-template-rows:calc(100% - 416px) auto}
+ }
+}
 @media(prefers-reduced-motion:no-preference){
  .preview{animation:hover-guitar 5s ease-in-out infinite}
  .preview:active{animation-play-state:paused}
  @keyframes hover-guitar{0%,100%{transform:translateY(1%)}50%{transform:translateY(-1%)}}
 }
-/* Keep the palette in place when the second download becomes available. */
-#note, #original:not([hidden]) {line-height:1.25rem;padding:0;margin:12px 0 0}
-#download[href] + #note:has(+ #original:not([hidden])) {
-  position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%)
-}
-@media(max-width:370px){#original:not([hidden]){font-size:.73rem}}
+@media(prefers-reduced-motion:reduce){*,*::before,*::after{animation:none!important;transition:none!important}}
 
 @media (prefers-reduced-motion:no-preference) {
   .entering .panel {animation:palette-in 530ms cubic-bezier(.2,.75,.15,1) 180ms both}
@@ -125,14 +248,43 @@ input[type=radio],input[type=color]{position:absolute;inset:0;width:100%;height:
 </head>
 <body>
 <svg width="0" height="0" aria-hidden="true" class="defs"><defs>
+  <filter id="lens" color-interpolation-filters="sRGB" x="0" y="0" width="100%" height="100%">
+      <!-- Retain a sharp core, plus a short diffusion lobe around fine details. -->
+      <feGaussianBlur in="SourceGraphic" stdDeviation="1.5" edgeMode="duplicate" result="soft"/>
+      <feComposite in="SourceGraphic" in2="soft" operator="arithmetic" k2=".59" k3=".41" result="detail"/>
+      <!-- Isolate bright light before scattering it. The darker areas receive less flare. -->
+      <feColorMatrix in="soft" type="matrix" values="
+        .34 .95 .11 0 -.865
+        .26 .75 .09 0 -.695
+        .22 .62 .08 0 -.566
+        0   0   0   1  0" result="light"/>
+      <feGaussianBlur in="light" stdDeviation="23" edgeMode="duplicate" result="halo"/>
+      <feComposite in="halo" in2="detail" operator="arithmetic" k1=".65" k2=".49" result="scatter"/>
+      <feBlend in="scatter" in2="detail" mode="screen" result="exposed"/>
+      <feColorMatrix in="exposed" type="matrix" values="
+        1.019 -.012 -.012 0 .031
+        -.012 1.018 -.018 0 .016
+        -.028 -.012  .966 0 .061
+         0     0     0    1 0"/>
+    </filter>
+  <path id="plectrum" d="M25 4C36.5 4 45 7 45 16.3C45 26 32 46 25 46S5 26 5 16.3C5 7 13.5 4 25 4Z"/>
+  <linearGradient id="polish" x1=".3" y1="0" x2=".65" y2="1">
+    <stop stop-color="white" stop-opacity=".47"/><stop offset=".45" stop-color="white" stop-opacity="0"/><stop offset="1" stop-color="#211533" stop-opacity=".13"/>
+  </linearGradient>
   <filter id="whiteInk" color-interpolation-filters="sRGB"><feColorMatrix type="matrix" values="0 0 0 0 1 0 0 0 0 1 0 0 0 0 1 -0.4 -0.4 -0.4 0 1.14"/></filter>
 </defs></svg>
-<div class="street" aria-hidden="true"></div>
+<main>
+<div class="exposure">
+  <picture aria-hidden="true">
+    <source media="(max-aspect-ratio: 9/10)" type="image/avif" srcset="shibuya-tall-focus.avif">
+    <source media="(max-aspect-ratio: 9/10)" type="image/webp" srcset="shibuya-tall-focus.webp">
+    <source type="image/avif" srcset="shibuya-focus.avif">
+    <img class="sky" src="shibuya-focus.webp" alt="" fetchpriority="high" draggable="false">
+  </picture>
 <header>
   <a class="logo" href="./"><img src="mark.webp" fetchpriority="high" width="771" height="245" alt="ギターの妖精 ギターくん"></a>
   <a class="back" href="./"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M20 12H4m7-7-7 7 7 7"/></svg>トップに戻る</a>
 </header>
-<main>
   <section class="display" aria-label="3Dプレビュー">
     <div class="preview">
       <img id="fallback" elementtiming="guitarkun-poster" src="still-v02.webp" fetchpriority="high" alt="" draggable="false">
@@ -143,41 +295,87 @@ input[type=radio],input[type=color]{position:absolute;inset:0;width:100%;height:
       <span>読み込み中…</span>
     </div>
   </section>
+</div>
   <section class="panel" aria-labelledby="heading">
     <div class="topline">
-      <div class="version">DRESS UP</div>
+      <h1 id="heading">
+        <svg class="badge" viewBox="0 0 60 56" aria-hidden="true">
+          <g transform="rotate(-10 29 25) translate(3 1)">
+            <use href="#plectrum" fill="var(--choice)" stroke="currentColor" stroke-width="2.5"/>
+            <path class="face" d="M11.5 15h7m-5.7.3v6h4.5v-6M31.5 15h7m-5.8.3v6h4.5v-6M21 23q1.4 4 4 0q2.6 4 4 0" stroke-width="2.1"/>
+          </g>
+          <path d="m45 8 2-5m3 9 5-3" stroke-width="2.6"/>
+        </svg>着せ替え</h1>
+      <button id="undo" type="button" disabled title="ひとつ戻す" aria-label="ひとつ戻す"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M8 4 3 9l5 5M4 9h10a6 6 0 0 1 0 12h-3"/></svg></button>
       <button class="reset" type="button" disabled><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 5v6h6M4 11a8 8 0 1 1 1.8 6"/></svg>リセット</button>
     </div>
-    <h1 id="heading">ギターくんの着せ替え</h1>
     <fieldset id="colors" disabled>
       <legend>ボディカラー</legend>
       <div class="swatches">
-        <label style="--color:#f8fafd"><input autocomplete="off" type="radio" name="color" value="#f8fafd" aria-label="ホワイト" checked><span></span></label>
-        <label style="--color:#fba5ba"><input autocomplete="off" type="radio" name="color" value="#fba5ba" aria-label="ピンク"><span></span></label>
-        <label style="--color:#ffd065"><input autocomplete="off" type="radio" name="color" value="#ffd065" aria-label="イエロー"><span></span></label>
-        <label style="--color:#85dfc2"><input autocomplete="off" type="radio" name="color" value="#85dfc2" aria-label="ミント"><span></span></label>
-        <label style="--color:#83bff7"><input autocomplete="off" type="radio" name="color" value="#83bff7" aria-label="ブルー"><span></span></label>
-        <label style="--color:#b39bea"><input autocomplete="off" type="radio" name="color" value="#b39bea" aria-label="ラベンダー"><span></span></label>
-        <label style="--color:#343746"><input autocomplete="off" type="radio" name="color" value="#343746" aria-label="チャコール"><span></span></label>
+        <label style="--color:#f8fafd"><input autocomplete="off" type="radio" name="color" value="#f8fafd" aria-label="ホワイト" checked><svg viewBox="0 0 50 50" aria-hidden="true">
+            <use class="ring" href="#plectrum"/><use href="#plectrum" fill="var(--color)" stroke="#202349" stroke-opacity=".12" stroke-width="1"/>
+            <use href="#plectrum" fill="url(#polish)" stroke="none"/>
+            <path d="M12 14Q14 9 24 9" stroke="white" stroke-width="2.3" opacity=".65"/>
+            <path class="check" d="m18 23 4.7 4.6L32 18" stroke-width="3.3"/>
+          </svg></label>
+        <label style="--color:#fba5ba"><input autocomplete="off" type="radio" name="color" value="#fba5ba" aria-label="ピンク"><svg viewBox="0 0 50 50" aria-hidden="true">
+            <use class="ring" href="#plectrum"/><use href="#plectrum" fill="var(--color)" stroke="#202349" stroke-opacity=".12" stroke-width="1"/>
+            <use href="#plectrum" fill="url(#polish)" stroke="none"/>
+            <path d="M12 14Q14 9 24 9" stroke="white" stroke-width="2.3" opacity=".65"/>
+            <path class="check" d="m18 23 4.7 4.6L32 18" stroke-width="3.3"/>
+          </svg></label>
+        <label style="--color:#ffd065"><input autocomplete="off" type="radio" name="color" value="#ffd065" aria-label="イエロー"><svg viewBox="0 0 50 50" aria-hidden="true">
+            <use class="ring" href="#plectrum"/><use href="#plectrum" fill="var(--color)" stroke="#202349" stroke-opacity=".12" stroke-width="1"/>
+            <use href="#plectrum" fill="url(#polish)" stroke="none"/>
+            <path d="M12 14Q14 9 24 9" stroke="white" stroke-width="2.3" opacity=".65"/>
+            <path class="check" d="m18 23 4.7 4.6L32 18" stroke-width="3.3"/>
+          </svg></label>
+        <label style="--color:#85dfc2"><input autocomplete="off" type="radio" name="color" value="#85dfc2" aria-label="ミント"><svg viewBox="0 0 50 50" aria-hidden="true">
+            <use class="ring" href="#plectrum"/><use href="#plectrum" fill="var(--color)" stroke="#202349" stroke-opacity=".12" stroke-width="1"/>
+            <use href="#plectrum" fill="url(#polish)" stroke="none"/>
+            <path d="M12 14Q14 9 24 9" stroke="white" stroke-width="2.3" opacity=".65"/>
+            <path class="check" d="m18 23 4.7 4.6L32 18" stroke-width="3.3"/>
+          </svg></label>
+        <label style="--color:#83bff7"><input autocomplete="off" type="radio" name="color" value="#83bff7" aria-label="ブルー"><svg viewBox="0 0 50 50" aria-hidden="true">
+            <use class="ring" href="#plectrum"/><use href="#plectrum" fill="var(--color)" stroke="#202349" stroke-opacity=".12" stroke-width="1"/>
+            <use href="#plectrum" fill="url(#polish)" stroke="none"/>
+            <path d="M12 14Q14 9 24 9" stroke="white" stroke-width="2.3" opacity=".65"/>
+            <path class="check" d="m18 23 4.7 4.6L32 18" stroke-width="3.3"/>
+          </svg></label>
+        <label style="--color:#b39bea"><input autocomplete="off" type="radio" name="color" value="#b39bea" aria-label="ラベンダー"><svg viewBox="0 0 50 50" aria-hidden="true">
+            <use class="ring" href="#plectrum"/><use href="#plectrum" fill="var(--color)" stroke="#202349" stroke-opacity=".12" stroke-width="1"/>
+            <use href="#plectrum" fill="url(#polish)" stroke="none"/>
+            <path d="M12 14Q14 9 24 9" stroke="white" stroke-width="2.3" opacity=".65"/>
+            <path class="check" d="m18 23 4.7 4.6L32 18" stroke-width="3.3"/>
+          </svg></label>
+        <label style="--color:#343746"><input autocomplete="off" type="radio" name="color" value="#343746" aria-label="チャコール"><svg viewBox="0 0 50 50" aria-hidden="true">
+            <use class="ring" href="#plectrum"/><use href="#plectrum" fill="var(--color)" stroke="#202349" stroke-opacity=".12" stroke-width="1"/>
+            <use href="#plectrum" fill="url(#polish)" stroke="none"/>
+            <path d="M12 14Q14 9 24 9" stroke="white" stroke-width="2.3" opacity=".65"/>
+            <path class="check" d="m18 23 4.7 4.6L32 18" stroke-width="3.3"/>
+          </svg></label>
       </div>
       <div class="custom">
-        <label class="picker"><span class="wheel"></span>好きな色を選ぶ<input autocomplete="off" type="color" id="paint" value="#f8fafd" aria-label="好きなボディカラーを選ぶ"></label>
+        <label class="picker"><span class="wheel"></span>カスタム<input autocomplete="off" type="color" id="paint" value="#f8fafd" aria-label="好きなボディカラーを選ぶ"></label>
+        <span id="color-name" aria-hidden="true"></span>
         <input id="hex" value="#F8FAFD" maxlength="7" spellcheck="false" autocapitalize="characters" autocomplete="off" aria-label="カラーコード">
       </div>
+      <span id="code-error" role="status" hidden>カラーコードは3桁か6桁で入力してください</span>
     </fieldset>
     <fieldset id="woods" disabled>
       <legend>指板</legend>
       <div class="boards">
-        <label><input autocomplete="off" type="radio" name="wood" value="maple" checked><span><i class="maple"></i>メイプル</span></label>
-        <label><input autocomplete="off" type="radio" name="wood" value="rosewood"><span><i class="rosewood"></i>ローズウッド</span></label>
+        <label><input autocomplete="off" type="radio" name="wood" value="maple" checked><span><i class="maple" aria-hidden="true"><b></b></i>メイプル</span></label>
+        <label><input autocomplete="off" type="radio" name="wood" value="rosewood"><span><i class="rosewood" aria-hidden="true"><b></b></i>ローズウッド</span></label>
       </div>
     </fieldset>
     <a id="download" aria-disabled="true" download="Guitarkun_v02.glb">
-      <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3v12m-5-5 5 5 5-5M4 15v4a1 1 0 0 0 1 1h14a1 1 0 0 0 1-1v-4"/></svg>
-      <span id="download-label">通常版をダウンロード</span>
+      <svg viewBox="0 0 24 24" aria-hidden="true"><path class="arrow" d="M12 3v12m-5-5 5 5 5-5M4 15v4a1 1 0 0 0 1 1h14a1 1 0 0 0 1-1v-4"/><path class="done" d="m4 13 5 5L20 6"/></svg>
+      <span id="download-label" aria-live="polite">通常版をダウンロード</span>
     </a>
-    <p id="note" role="status">3Dモデル（GLB・v02）</p>
-    <a id="original" href="Guitarkun_v02.glb" download hidden>白いギターくんの通常版をダウンロード</a>
+    <div class="file"><p id="note" role="status">GLB ・ v02</p>
+    <a id="original" href="Guitarkun_v02.glb" download hidden>通常版もダウンロード</a>
+    </div>
     <noscript><a href="Guitarkun_v02.glb" download>通常版をダウンロード</a></noscript>
   </section>
 </main>

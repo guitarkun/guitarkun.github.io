@@ -398,7 +398,8 @@ function attachStreet(ctx,input,output){
   const air=ctx.createBiquadFilter(),direct=ctx.createGain(),send=ctx.createGain();
   air.type='highshelf';air.frequency.value=1800;air.gain.value=0;
   direct.gain.value=1;send.gain.value=0;
-  input.connect(air).connect(direct).connect(output);
+  const sourcePan=ctx.createStereoPanner(),roomPan=ctx.createStereoPanner();
+  input.connect(air).connect(direct).connect(sourcePan).connect(output);
   let room;
   function openRoom(){
     if(room||!ctx.createConvolver)return;
@@ -408,33 +409,44 @@ function attachStreet(ctx,input,output){
     room=ctx.createConvolver();
     room.normalize=false;
     room.buffer=streetResponse(ctx);
-    input.connect(send).connect(high).connect(low).connect(room).connect(output);
+    input.connect(send).connect(roomPan).connect(high).connect(low).connect(room).connect(output);
   }
-  function depth(scale,t){
+  function position(scale,side,t){
     const far=1-scale;
     // Lift distant sounds equally on both paths to preserve the room balance.
     const lift=1+1.5*far*far;
     direct.gain.setTargetAtTime(lift*scale**.85,t,.018);
     air.gain.setTargetAtTime(-13*far,t,.018);
     send.gain.setTargetAtTime(lift*.485*far**1.3*scale**.20,t,.018);
+    // The direct sound follows the projected image. Aim the reverb input
+    // more gently, leaving reflections already in flight where they started.
+    const pan=.8*Math.max(-1,Math.min(1,side));
+    sourcePan.pan.setTargetAtTime(pan,t,.012);
+    roomPan.pan.setTargetAtTime(pan*.35,t,.012);
   }
   // Follow the throw on the audio clock even when the screen skips frames.
   return (f,advance=0)=>{
     if(f)openRoom();
     const now=ctx.currentTime;
-    for(const p of [direct.gain,air.gain,send.gain])p.cancelScheduledValues(now);
-    if(!f||f.phase==='held')return depth(f?.scale??1,now);
+    for(const p of [direct.gain,air.gain,send.gain,sourcePan.pan,roomPan.pan])p.cancelScheduledValues(now);
+    if(!f)return position(1,0,now);
+    // Use the same projection as the renderer. A centered vertical throw
+    // stays centered, including the small portrait framing offset.
+    const side=s=>s.x*s.scale/f.vanX;
+    if(f.phase==='held')return position(f.scale,side(f),now);
     const start=now+(f.started-performance.now()-advance)*.001;
-    const path=f.path,last=path[path.length-1].scale;
+    const path=f.path,last=path[path.length-1];
     const back=start+path.length/ticks+restTime;
     const index=Math.max(0,Math.round((now-start)*ticks)-1);
-    depth(index<path.length?path[index].scale:f.scale,now);
-    for(let i=index+3;i<path.length;i+=3)depth(path[i].scale,start+path[i].age);
-    if(index<path.length)depth(last,start+path.length/ticks);
+    const first=path[index]||f;
+    position(first.scale,side(first),now);
+    for(let i=index+2;i<path.length;i+=2)position(path[i].scale,side(path[i]),start+path[i].age);
+    if(index<path.length)position(last.scale,side(last),start+path.length/ticks);
     const steps=Math.ceil(riseTime*ticks/3);
     for(let i=1;i<=steps;i++){
       const t=back+riseTime*i/steps;
-      if(t>now)depth(last+(1-last)*smooth(i/steps),t);
+      const p=smooth(i/steps);
+      if(t>now)position(last.scale+(1-last.scale)*p,side(last)*(1-p),t);
     }
   };
 }
