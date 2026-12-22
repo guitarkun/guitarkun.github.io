@@ -306,23 +306,44 @@ const pluck=(()=>{
       enable(token).catch(err=>fail(token,err));
     }
   };
-  trigger.knock=(force,age)=>{
-    if(!active||!impactBuffer||ctx.state!=='running')return;
-    const src=ctx.createBufferSource(),volume=ctx.createGain();
-    src.buffer=impactBuffer;
-    volume.gain.value=.37*force;
-    src.connect(volume).connect(impactBus);
-    impacts.add(src);
-    src.onended=()=>{impacts.delete(src);src.disconnect();volume.disconnect()};
-    const when=ctx.currentTime;
-    src.start(when,.004);
-    const stamp=ctx.getOutputTimestamp?.();
-    const output=stamp?.performanceTime?stamp.performanceTime+1000*(when-stamp.contextTime)-performance.now():null;
-    const panel=document.querySelector('#impact-check');
-    if(panel?.tagName){
-      const log=[Math.round(age*1000),Math.round((performance.now()-flight.started)),Math.round(1000*flight.lastStep),output===null?'—':Math.round(output)];
-      panel.textContent=(panel.textContent+' '+log.join('/')+' ms\n').split('\n').slice(-8).join('\n');
-    }
+  let batch=0;
+  trigger.cancelHits=()=>{
+    batch++;
+    for(const src of impacts)src.stop();
+    impacts.clear();
+  };
+  trigger.scheduleHits=async f=>{
+    if(!active)return;
+    const id=batch,token=generation;
+    try{
+      if(!ctx)connect();
+      prepareImpact();
+      await Promise.all([ctx.resume(),decoding]);
+      if(id!==batch||token!==generation||!active||!impactBuffer)return;
+      const initial=ctx.currentTime,now=performance.now();
+      const stamp=ctx.getOutputTimestamp?.();
+      const measured=stamp?.performanceTime?stamp.performanceTime+1000*(initial-stamp.contextTime)-now:0;
+      const latency=measured>0&&measured<250?measured:1000*((ctx.outputLatency||0)+(ctx.baseLatency||0));
+      // Offset output buffering while leaving one display refresh for paint.
+      const advance=Math.max(0,latency-8);
+      for(const {force,age} of f.hits){
+        const due=f.started+age*1000;
+        if(due<now-35)continue;
+        const src=ctx.createBufferSource(),volume=ctx.createGain();
+        src.buffer=impactBuffer;
+        volume.gain.value=.37*force;
+        src.connect(volume).connect(impactBus);
+        impacts.add(src);
+        src.onended=()=>{impacts.delete(src);src.disconnect();volume.disconnect()};
+        const when=initial+Math.max(0,due-now-advance)*.001;
+        src.start(when,.004);
+        const panel=document.querySelector('#impact-check');
+        if(panel?.tagName){
+          const log=[age*1000,now-f.started+1000*(when-initial),latency,now+1000*(when-initial)+latency-due].map(Math.round);
+          panel.textContent=(panel.textContent+' '+log.join('/')+' ms\n').split('\n').slice(-8).join('\n');
+        }
+      }
+    }catch(err){console.warn('Impact playback unavailable',err)}
   };
   trigger.rotate=(dx,dy)=>{
     if(live&&ctx.currentTime<ringingUntil)rotary.move(dx,dy);
@@ -403,16 +424,18 @@ function toss(vx,vy,distance){
   flight={x:flight?.x||0,y:flight?.y||0,z,scale:1/(1+z),
     vx:vx*gain,vy:vy<0?-up*(4.7+power*3.6)*ppm:Math.min(6*ppm,vy*gain),
     vz:(.28+power*.83+up*(.62+power*.89))*Math.max(0,1-z/5),
-    started:performance.now(),lastTick:performance.now(),age:0,lastHit:-1,unit,w,h,cx:stage.offsetLeft,cy,floor,ppm,
+    age:0,lastHit:-1,unit,w,h,cx:stage.offsetLeft,cy,floor,ppm,
     vanX:innerWidth*.5,vanY:floor-innerHeight*(tall.matches?.115:.087),
     bounds:{},phase:'air',landed:0};
+  plan(flight,orbit?.pose||currentPose,vx,vy);
 }
-function resetFlight(){flight=null}
+function resetFlight(){if(flight)pluck.cancelHits();flight=null}
 window.addEventListener('resize',resetFlight);
 window.addEventListener('blur',resetFlight);
 document.addEventListener('visibilitychange',resetFlight);
 play.addEventListener('pointerdown',e=>{
   if(flight&&e.isPrimary&&e.button===0){
+    pluck.cancelHits();
     flight.vx=flight.vy=flight.vz=0;
     orbit={pose:currentPose,until:time+1.65};
     flight.phase='held';
@@ -423,60 +446,79 @@ function smooth(t){
   t=Math.max(0,Math.min(1,t));
   return t*t*(3-2*t);
 }
-function flightPose(f,goal){
-  if(f.phase==='return')return spinPose.settle(f.down,goal,smooth(f.rise/riseTime));
-  if(!f.landed)return orbit?.pose||goal;
-  const t=f.age-f.landed;
-  const rock=.23*Math.exp(-5*t)*Math.sin(19*t);
-  const down=spinPose.face(f.side*.16,-1.06+rock,-.055*f.side+rock*f.side*.4);
-  return spinPose.settle(f.contact,down,smooth(t/.5));
-}
-function advanceFlight(dt){
-  const f=flight;
-  if(!f)return;
-  if(!draw||reduced.matches){resetFlight();return}
-  if(f.phase==='held'&&!spin.held)f.phase='air';
-  if(f.phase==='rest'){
-    f.wait+=dt;
-    if(f.wait>=restTime){
-      f.phase='return';f.rise=0;f.down=currentPose;
-      f.fromX=f.x;f.fromY=f.y;f.fromScale=f.scale;
+// Sample a single short trajectory for both animation and audio. The
+// Web Audio clock can then play a hit even if Chrome skips a paint.
+const ticks=120;
+function plan(f,pose,dx,dy){
+  spin.stop();
+  pluck.cancelHits();
+  f.started=performance.now();
+  f.path=[];f.hits=[];f.arc=0;
+  const speed=Math.hypot(dx,dy)||1;
+  f.ax=dx/speed;f.ay=dy/speed;
+  const rate=Math.min(22,2*Math.PI*speed/f.w);
+  const s={...f,bounds:{},age:0,phase:'air',lastHit:-1,landed:0};
+  let angle=0,q=pose;
+  for(let i=1;i<=ticks*5;i++){
+    s.age=i/ticks;
+    if(!s.landed){
+      angle=rate*(1-Math.exp(-3.5*s.age))/3.5;
+      q=spinPose.turn(pose,f.ax*angle,f.ay*angle);
+    }else{
+      const t=s.age-s.landed,rock=.23*Math.exp(-5*t)*Math.sin(19*t);
+      const down=spinPose.face(s.side*.16,-1.06+rock,-.055*s.side+rock*s.side*.4);
+      q=spinPose.settle(s.contact,down,smooth(t/.5));
     }
-    return;
+    draw.project(q,s.bounds);
+    physics(s,q,1/ticks);
+    const {x,y,z,vx,vy,vz,scale,landed,age,phase,lastHit}=s;
+    f.path.push({x,y,z,vx,vy,vz,scale,landed,age,phase,lastHit,angle,pose:q});
+    if(s.phase==='rest')break;
   }
-  if(f.phase==='return'){
-    f.rise+=dt;
-    const p=smooth(f.rise/riseTime);
-    f.scale=f.fromScale+(1-f.fromScale)*p;
-    f.z=1/f.scale-1;
-    f.x=f.fromX*(1-p)*f.fromScale/f.scale;
-    f.y=f.fromY*(1-p);
-    if(p===1){orbit=null;resetFlight();return}
-  }else if(f.phase!=='held')f.age+=dt;
+  pluck.scheduleHits(f);
+}
+function animateThrow(now,goal){
+  const f=flight;
+  if(f.phase==='held'){
+    if(spin.held)return orbit?.pose||currentPose;
+    plan(f,orbit?.pose||currentPose,0,0);
+    f.phase='air';
+  }
+  const age=Math.max(0,(now-f.started)*.001);
+  const i=Math.max(0,Math.min(f.path.length-1,Math.round(age*ticks)-1));
+  const sample=f.path[i];
+  Object.assign(f,sample);
+  const arc=f.angle-f.arc;
+  if(arc)pluck.rotate(arc*f.ax,arc*f.ay);
+  f.arc=f.angle;
+  const rise=age-f.path.length/ticks-restTime;
+  if(rise<=0)return sample.pose;
+  if(rise>=riseTime){orbit=null;resetFlight();return goal}
+  f.phase='return';f.rise=rise;
+  const p=smooth(rise/riseTime);
+  f.scale=sample.scale+(1-sample.scale)*p;
+  f.z=1/f.scale-1;
+  f.x=sample.x*(1-p)*sample.scale/f.scale;
+  f.y=sample.y*(1-p);
+  return spinPose.settle(sample.pose,goal,p);
+}
+function physics(f,pose,dt){
   const b=f.bounds,hw=f.w/2,hh=f.h/2;
   const bottom=f.floor-f.cy-b.bottom*hh;
-  const moving=f.phase==='air'||f.phase==='roll';
+
   let impact=0;
   const n=Math.ceil(dt*180)||1,step=dt/n,g=gravity*f.ppm;
   for(let i=0;i<n;i++){
-    if(moving){
-      f.x+=f.vx*step;
-      f.z+=f.vz*step;
-      f.scale=1/(1+f.z);
-    }
+    f.x+=f.vx*step;f.z+=f.vz*step;f.scale=1/(1+f.z);
     // The sides of the viewing frustum diverge with distance.
     const left=2-f.cx-b.left*hw+(2-f.vanX)*f.z;
     const right=innerWidth-2-f.cx-b.right*hw+(innerWidth-2-f.vanX)*f.z;
     const top=2-f.cy-b.top*hh+(2-f.vanY)*f.z;
-    if(moving&&((f.x<left&&f.vx<0)||(f.x>right&&f.vx>0))){
+    if(((f.x<left&&f.vx<0)||(f.x>right&&f.vx>0))){
       impact=Math.max(impact,Math.abs(f.vx)/(2.7*f.unit));
       f.vx*=-.53;
     }
     f.x=Math.max(left,Math.min(right,f.x));
-    if(!moving){
-      f.y=Math.max(top,Math.min(bottom,f.y));
-      break;
-    }
     if(f.phase==='roll'){
       f.y=bottom;
       f.vx=Math.sign(f.vx)*Math.max(0,Math.abs(f.vx)-step*1.75*f.unit);
@@ -496,9 +538,8 @@ function advanceFlight(dt){
       f.y=bottom;
       if(f.vy<0)continue;
       if(!f.landed){
-        spin.stop();
         f.landed=f.age;
-        f.contact=currentPose;
+        f.contact=pose;
         f.side=Math.sign(f.vx)||1;
       }
       impact=Math.max(impact,f.vy/(5*f.ppm));
@@ -513,10 +554,7 @@ function advanceFlight(dt){
   if(impact>.13&&f.age-f.lastHit>.09){
     f.lastHit=f.age;
     const strength=Math.min(1,impact)*Math.sqrt(f.scale);
-    if(!f.impact||strength>f.impact){
-      f.impact=strength;
-      f.contactAge=f.age;
-    }
+    f.hits.push({force:strength,age:f.age});
   }
   if(f.phase==='roll'&&!f.vx&&!f.vz&&f.age-f.landed>=.94){
     f.phase='rest';f.wait=0;
@@ -538,7 +576,6 @@ play.addEventListener('keydown',e=>{
   const [u,v]=dir,w=stage.clientWidth;
   spin.stop();
   orbit={pose:currentPose,until:time+1.65};
-  spin.glide(u*20,v*20);
   toss(u*4*w,v*4*w,w);
 });
 function follow(e){
@@ -592,8 +629,7 @@ document.querySelectorAll('nav a').forEach((link,i)=>{
 });
 function frame(now){
   const elapsed=Math.max(0,(now-prev)*.001);
-  const flightDt=flight?Math.min(3,Math.max(0,(now-flight.lastTick)*.001)):0;
-  if(flight)flight.lastTick=Math.max(now,flight.lastTick);
+  if(flight&&(!draw||reduced.matches))resetFlight();
   const dt=Math.min(.06,elapsed);prev=now;time+=dt;
   pluck.update();
   idle();
@@ -617,7 +653,7 @@ function frame(now){
       orbit.pose=spinPose.settle(orbit.pose,goal,calm?1:1-Math.exp(-dt*5));
       if(orbit.pose===goal)orbit=null;
     }
-    if(flight?.phase!=='rest')currentPose=flight?flightPose(flight,goal):(orbit?.pose||goal);
+    currentPose=flight?animateThrow(now,goal):(orbit?.pose||goal);
     draw(currentPose,flight?.bounds);
     if(!still.hidden){
       still.hidden=true;
@@ -627,16 +663,10 @@ function frame(now){
     still.hidden=false;
     still.style.transform='rotateY('+x*26+'deg) rotateX('+(-y*18)+'deg) rotate('+(.195-incline)+'rad)';
   }
-  // Catch up after missed frames without turning a one-second gap into
-  // slow motion or playing a string of old collisions in the same frame.
-  if(flight){
-    flight.lastStep=flightDt;
-    const steps=Math.max(1,Math.ceil(flightDt*30));
-    for(let i=0;i<steps&&flight;i++)advanceFlight(flightDt/steps);
-    if(flight?.impact){
-      pluck.knock(flight.impact,flight.contactAge);
-      flight.impact=0;
-    }
+  if(flight&&(flight.phase==='held'||flight.phase==='return')){
+    const f=flight,b=f.bounds,hw=f.w/2,hh=f.h/2;
+    f.x=Math.max(2-f.cx-b.left*hw+(2-f.vanX)*f.z,Math.min(innerWidth-2-f.cx-b.right*hw+(innerWidth-2-f.vanX)*f.z,f.x));
+    f.y=Math.max(2-f.cy-b.top*hh+(2-f.vanY)*f.z,Math.min(f.floor-f.cy-b.bottom*hh,f.y));
   }
   const f=flight,scale=f?.scale??1,far=1-scale;
   const fx=f?f.x*scale+(f.vanX-f.cx)*far:0;

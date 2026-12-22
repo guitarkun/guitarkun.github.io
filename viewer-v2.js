@@ -222,7 +222,7 @@ async function openModel(canvas,source) {
   }
   resize();
   new ResizeObserver(resize).observe(canvas);
-  return (pose,bounds)=>{
+  const render=(pose,bounds)=>{
     gl.clear(gl.COLOR_BUFFER_BIT|gl.DEPTH_BUFFER_BIT);
     const matrix=poseMatrix(pose);
     gl.uniformMatrix3fv(uniforms.rotation,false,matrix);
@@ -245,6 +245,8 @@ async function openModel(canvas,source) {
       gl.drawElements(gl.TRIANGLES,idx.count,idx.type,idx.start);
     }
   };
+  render.project=(pose,bounds)=>framingFor(poseMatrix(pose),corners,bounds);
+  return render;
 }
 
 ;
@@ -481,7 +483,7 @@ function attachSpin(target, width, turn, onFlick) {
   window.addEventListener('blur',abort);
   document.addEventListener('visibilitychange',abort);
   reducedMotion.addEventListener?.('change',stop);
-  return {stop,glide,get held(){return !!held},get dragging(){return !!held&&moved},get moving(){return !!frame}};
+  return {stop,get held(){return !!held},get dragging(){return !!held&&moved},get moving(){return !!frame}};
 }
 
 // Compose unit quaternions about screen axes. Even after flipping the guitar
