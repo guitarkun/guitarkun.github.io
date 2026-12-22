@@ -412,9 +412,11 @@ function attachStreet(ctx,input,output){
   }
   function depth(scale,t){
     const far=1-scale;
-    direct.gain.setTargetAtTime(scale**.85,t,.018);
+    // Lift distant sounds equally on both paths to preserve the room balance.
+    const lift=1+1.5*far*far;
+    direct.gain.setTargetAtTime(lift*scale**.85,t,.018);
     air.gain.setTargetAtTime(-13*far,t,.018);
-    send.gain.setTargetAtTime(.485*far**1.3*scale**.20,t,.018);
+    send.gain.setTargetAtTime(lift*.485*far**1.3*scale**.20,t,.018);
   }
   // Follow the throw on the audio clock even when the screen skips frames.
   return (f,advance=0)=>{
@@ -671,7 +673,7 @@ const pluck=(()=>{
         if(due<performance.now()-35)continue;
         const src=ctx.createBufferSource(),volume=ctx.createGain();
         src.buffer=impactBuffer;
-        volume.gain.value=.37*force*10**(3/20); // +3 dB before direct and reflected paths
+        volume.gain.value=.37*force*10**(6/20); // +6 dB before direct and reflected paths
         src.connect(volume).connect(streetBus);
         impacts.add(src);
         src.onended=()=>{impacts.delete(src);src.disconnect();volume.disconnect()};
