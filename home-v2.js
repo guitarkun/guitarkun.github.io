@@ -566,7 +566,13 @@ const pluck=(()=>{
       .catch(()=>{impactData=null})
       .finally(()=>{decoding=null});
   }
-  trigger.knock=force=>{
+  trigger.arm=()=>{
+    if(active&&(!live||ctx.state!=='running')){
+      const token=generation;
+      enable(token).catch(err=>fail(token,err));
+    }
+  };
+  trigger.knock=(force,age)=>{
     if(!active||!impactBuffer||ctx.state!=='running')return;
     const src=ctx.createBufferSource(),volume=ctx.createGain();
     src.buffer=impactBuffer;
@@ -574,7 +580,13 @@ const pluck=(()=>{
     src.connect(volume).connect(impactBus);
     impacts.add(src);
     src.onended=()=>{impacts.delete(src);src.disconnect();volume.disconnect()};
-    src.start();
+    const when=ctx.currentTime;
+    src.start(when,.004);
+    const stamp=ctx.getOutputTimestamp?.();
+    if(stamp?.performanceTime){
+      const delay=stamp.performanceTime+1000*(when-stamp.contextTime)-performance.now();
+      console.debug('Guitarkun contact '+Math.round(age*1000)+'ms, output estimate +'+Math.round(delay)+'ms');
+    }
   };
   trigger.rotate=(dx,dy)=>{
     if(live&&ctx.currentTime<ringingUntil)rotary.move(dx,dy);
@@ -637,8 +649,8 @@ connectFinish('home',()=>({color:homeColor,wood:homeWood}),(color,wood)=>{
 });
 // A brisk flick launches the home mascot. A slow drag, short turn or
 // release after braking still only rotates it. All velocities are px/s.
-// Vertical position is measured from the crossing under the model.
-// The camera crops differ, so calibrate 90 cm separately for each throw.
+// Motion is integrated on the near plane with depth in camera-distance
+// units. Project both the model and its contact shadow toward the crossing.
 const gravity=9.80665,restTime=1.6,riseTime=1.65;
 let flight=null;
 function toss(vx,vy,distance){
@@ -646,14 +658,18 @@ function toss(vx,vy,distance){
   if(!draw||!w||reduced.matches||distance<Math.max(32,Math.min(100,.1*w))||
     speed<Math.min(2100,2.2*w))return;
   const unit=Math.min(w,innerHeight*1.2),h=stage.clientHeight;
-  const floor=shade.offsetTop,cy=stage.offsetTop,scale=tall.matches?.70:.83;
-  // Front-facing v02 extends 0.27 canvas heights below the pivot.
-  const ppm=Math.max(.09*h,floor-cy-.27*h*scale)/.90;
+  const floor=shade.offsetTop,cy=stage.offsetTop;
+  const ppm=Math.max(.09*h,floor-cy-.27*h)/.90;
+  const power=Math.min(1,speed/(3.8*unit));
+  const up=Math.max(0,-vy/speed);
   const gain=Math.min(1.05,3.1*unit/speed);
-  flight={x:flight?.x||0,y:flight?.y||0,scale:flight?.scale||1,
-    vx:vx*gain,vy:Math.max(-6*ppm,Math.min(6*ppm,vy*gain)),
+  const z=flight?.z||0;
+  flight={x:flight?.x||0,y:flight?.y||0,z,scale:1/(1+z),
+    vx:vx*gain,vy:vy<0?-up*(4.7+power*3.6)*ppm:Math.min(6*ppm,vy*gain),
+    vz:(.28+power*.83+up*(.62+power*.89))*Math.max(0,1-z/5),
     age:0,lastHit:-1,unit,w,h,cx:stage.offsetLeft,cy,floor,ppm,
-    target:scale,bounds:{},phase:'air',landed:0};
+    vanX:innerWidth*.5,vanY:floor-innerHeight*(tall.matches?.115:.087),
+    bounds:{},phase:'air',landed:0};
 }
 function resetFlight(){flight=null}
 window.addEventListener('resize',resetFlight);
@@ -661,7 +677,7 @@ window.addEventListener('blur',resetFlight);
 document.addEventListener('visibilitychange',resetFlight);
 play.addEventListener('pointerdown',e=>{
   if(flight&&e.isPrimary&&e.button===0){
-    flight.vx=flight.vy=0;
+    flight.vx=flight.vy=flight.vz=0;
     orbit={pose:currentPose,until:time+1.65};
     flight.phase='held';
     flight.landed=0;
@@ -674,7 +690,6 @@ function smooth(t){
 function flightPose(f,goal){
   if(f.phase==='return')return spinPose.settle(f.down,goal,smooth(f.rise/riseTime));
   if(!f.landed)return orbit?.pose||goal;
-  // Let the body tip over its lower edge, rock and come to rest.
   const t=f.age-f.landed;
   const rock=.23*Math.exp(-5*t)*Math.sin(19*t);
   const down=spinPose.face(f.side*.16,-1.06+rock,-.055*f.side+rock*f.side*.4);
@@ -689,42 +704,47 @@ function advanceFlight(dt){
     f.wait+=dt;
     if(f.wait>=restTime){
       f.phase='return';f.rise=0;f.down=currentPose;
-      f.fromX=f.x;f.fromY=f.y;
+      f.fromX=f.x;f.fromY=f.y;f.fromScale=f.scale;
     }
     return;
   }
   if(f.phase==='return'){
     f.rise+=dt;
     const p=smooth(f.rise/riseTime);
-    f.x=f.fromX*(1-p);f.y=f.fromY*(1-p);
-    f.scale=f.target+(1-f.target)*p;
+    f.scale=f.fromScale+(1-f.fromScale)*p;
+    f.z=1/f.scale-1;
+    f.x=f.fromX*(1-p)*f.fromScale/f.scale;
+    f.y=f.fromY*(1-p);
     if(p===1){orbit=null;resetFlight();return}
-  }else if(f.phase!=='held'){
-    f.age+=dt;
-    f.scale+=(f.target-f.scale)*(1-Math.exp(-dt*16));
-  }
-  const b=f.bounds,hw=f.w*f.scale/2,hh=f.h*f.scale/2;
-  const left=2-f.cx-b.left*hw,right=innerWidth-2-f.cx-b.right*hw;
-  const top=2-f.cy-b.top*hh,bottom=f.floor-f.cy-b.bottom*hh;
-  if(f.phase==='return'||f.phase==='held'){
-    f.x=Math.max(left,Math.min(right,f.x));
-    f.y=Math.max(top,Math.min(bottom,f.y));
-    return;
-  }
-  // Ballistic motion with short substeps only for collisions. No air
-  // damping on the vertical axis. Floor impacts absorb most of the energy.
+  }else if(f.phase!=='held')f.age+=dt;
+  const b=f.bounds,hw=f.w/2,hh=f.h/2;
+  const bottom=f.floor-f.cy-b.bottom*hh;
+  const moving=f.phase==='air'||f.phase==='roll';
   let impact=0;
   const n=Math.ceil(dt*180)||1,step=dt/n,g=gravity*f.ppm;
   for(let i=0;i<n;i++){
-    f.x+=f.vx*step;
-    if((f.x<left&&f.vx<0)||(f.x>right&&f.vx>0)){
+    if(moving){
+      f.x+=f.vx*step;
+      f.z+=f.vz*step;
+      f.scale=1/(1+f.z);
+    }
+    // The sides of the viewing frustum diverge with distance.
+    const left=2-f.cx-b.left*hw+(2-f.vanX)*f.z;
+    const right=innerWidth-2-f.cx-b.right*hw+(innerWidth-2-f.vanX)*f.z;
+    const top=2-f.cy-b.top*hh+(2-f.vanY)*f.z;
+    if(moving&&((f.x<left&&f.vx<0)||(f.x>right&&f.vx>0))){
       impact=Math.max(impact,Math.abs(f.vx)/(2.7*f.unit));
       f.vx*=-.53;
     }
     f.x=Math.max(left,Math.min(right,f.x));
+    if(!moving){
+      f.y=Math.max(top,Math.min(bottom,f.y));
+      break;
+    }
     if(f.phase==='roll'){
       f.y=bottom;
       f.vx=Math.sign(f.vx)*Math.max(0,Math.abs(f.vx)-step*1.75*f.unit);
+      f.vz=Math.max(0,f.vz-step*3.2);
       continue;
     }
     f.y+=f.vy*step+.5*g*step*step;
@@ -747,6 +767,7 @@ function advanceFlight(dt){
       }
       impact=Math.max(impact,f.vy/(5*f.ppm));
       f.vx*=.63;
+      f.vz*=.51;
       f.vy*=-.29;
       if(-f.vy<.47*f.ppm){
         f.phase='roll';f.vy=0;
@@ -755,9 +776,9 @@ function advanceFlight(dt){
   }
   if(impact>.13&&f.age-f.lastHit>.09){
     f.lastHit=f.age;
-    pluck.knock(Math.min(1,impact));
+    pluck.knock(Math.min(1,impact)*Math.sqrt(f.scale),f.age);
   }
-  if(f.phase==='roll'&&!f.vx&&f.age-f.landed>=.94){
+  if(f.phase==='roll'&&!f.vx&&!f.vz&&f.age-f.landed>=.94){
     f.phase='rest';f.wait=0;
   }
 }
@@ -767,6 +788,19 @@ const spin=attachSpin(play,()=>stage.clientWidth,(dx,dy)=>{
   pluck.rotate(dx,dy);
   orbit={pose:spinPose.turn(orbit?.pose||currentPose,dx,dy),until:time+1.65};
 },toss);
+// The same throw is available from the focused play button without a drag.
+play.addEventListener('keydown',e=>{
+  if(e.repeat||e.altKey||e.ctrlKey||e.metaKey||e.shiftKey||spin.held||reduced.matches||!draw)return;
+  const dir={ArrowUp:[0,-1],ArrowDown:[0,1],ArrowLeft:[-1,0],ArrowRight:[1,0]}[e.key];
+  if(!dir)return;
+  e.preventDefault();
+  pluck.arm();
+  const [u,v]=dir,w=stage.clientWidth;
+  spin.stop();
+  orbit={pose:currentPose,until:time+1.65};
+  spin.glide(u*20,v*20);
+  toss(u*4*w,v*4*w,w);
+});
 function follow(e){
   if(spin.dragging)return;
   if(!e.isPrimary||e.target?.closest?.('#tone-panel,#brand,#sound'))return;
@@ -852,12 +886,17 @@ function frame(now){
     still.style.transform='rotateY('+x*26+'deg) rotateX('+(-y*18)+'deg) rotate('+(.195-incline)+'rad)';
   }
   advanceFlight(Math.min(.15,elapsed));
-  const fx=flight?.x||0,fy=flight?.y||0,scale=flight?.scale||1;
-  const height=flight?clamp(-fy/innerHeight):0;
-  const grounded=flight?.phase==='rest'||flight?.phase==='roll';
+  const f=flight,scale=f?.scale??1,far=1-scale;
+  const fx=f?f.x*scale+(f.vanX-f.cx)*far:0;
+  const fy=f?f.y*scale+(f.vanY-f.cy)*far:0;
+  const groundY=f?(f.vanY-f.floor)*far:0;
+  const shadowX=fx+innerWidth*.05*far;
+  const height=f?clamp((groundY-fy)/innerHeight):0;
+  const grounded=f?.phase==='rest'||f?.phase==='roll';
   stage.style.transform='translate(-50%,'+(-50-lift*160)+'%)'+
-    (flight?' translate('+fx+'px,'+fy+'px) scale('+scale+')':'');
-  shade.style.transform='translate(-50%,-50%) translateX('+fx+'px) scale('+
+    (f?' translate('+fx+'px,'+fy+'px) scale('+scale+')':'');
+  canvas.style.filter=far>.08?'blur('+(1.6*far**2/scale).toFixed(2)+'px) saturate('+(1-.14*far)+')':'';
+  shade.style.transform='translate(-50%,-50%) translate('+shadowX+'px,'+groundY+'px) scale('+
     ((1-lift*1.62-Math.abs(x)*.08*hover)*scale*(1-height*.62))+')';
   shade.style.opacity=String(grounded?1:Math.min(1,.9-lift*4-height));
   requestAnimationFrame(frame);

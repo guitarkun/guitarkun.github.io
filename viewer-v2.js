@@ -481,7 +481,7 @@ function attachSpin(target, width, turn, onFlick) {
   window.addEventListener('blur',abort);
   document.addEventListener('visibilitychange',abort);
   reducedMotion.addEventListener?.('change',stop);
-  return {stop,get held(){return !!held},get dragging(){return !!held&&moved},get moving(){return !!frame}};
+  return {stop,glide,get held(){return !!held},get dragging(){return !!held&&moved},get moving(){return !!frame}};
 }
 
 // Compose unit quaternions about screen axes. Even after flipping the guitar

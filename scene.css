@@ -46,7 +46,7 @@ main::after {
  }
 }
 .defs {position:absolute}
-h1 {position:absolute;left:50%;top:max(6%,env(safe-area-inset-top));width:min(28vw,40vh);transform:translateX(-50%);filter:drop-shadow(0 2px 8px #16275652)}
+h1 {position:absolute;z-index:2;left:50%;top:max(6%,env(safe-area-inset-top));width:min(28vw,40vh);transform:translateX(-50%);filter:drop-shadow(0 2px 8px #16275652)}
 h1 img {display:block;width:100%;height:auto;filter:url(#whiteInk)}
 button,a {color:inherit;font:inherit;cursor:pointer;touch-action:manipulation;-webkit-tap-highlight-color:transparent}
 button {padding:0;border:0;background:none}
@@ -59,12 +59,12 @@ button:focus-visible,a:focus-visible {outline:3px solid white;outline-offset:4px
 /* Anchor the hover to the crossing in each crop. Cap the resting height
    on narrower screens so the body stays clear of the road and links. */
 main {--ground:89.5%;--rest:58%}
-#stage {position:absolute;width:var(--size);aspect-ratio:1.6;left:50%;top:min(var(--rest),calc(var(--ground) - var(--size) * .29));transform:translate(-50%,-50%);pointer-events:none;perspective:115vw}
+#stage {position:absolute;z-index:1;width:var(--size);aspect-ratio:1.6;left:50%;top:min(var(--rest),calc(var(--ground) - var(--size) * .29));transform:translate(-50%,-50%);pointer-events:none;perspective:115vw}
 #still,#stage canvas {position:absolute;inset:0;width:100%;height:100%;pointer-events:none}
 #still {object-fit:contain}
 #play {position:absolute;inset:20% 5% 13%;pointer-events:auto;border-radius:40%;touch-action:pinch-zoom}
 #shade {position:absolute;top:var(--ground);left:45%;width:calc(var(--size) * .66);height:5.6%;transform:translate(-50%,-50%);background:radial-gradient(ellipse closest-side,#27224382,transparent),radial-gradient(ellipse 34% 48% at 35% 50%,#30234277,transparent);filter:blur(clamp(4px,.72vmin,11px));mix-blend-mode:multiply;pointer-events:none}
-nav {position:absolute;bottom:max(6%,env(safe-area-inset-bottom));left:50%;transform:translateX(-50%);display:flex;gap:clamp(2rem,4.6vw,6rem);align-items:center}
+nav {position:absolute;z-index:2;bottom:max(6%,env(safe-area-inset-bottom));left:50%;transform:translateX(-50%);display:flex;gap:clamp(2rem,4.6vw,6rem);align-items:center}
 nav a {display:flex;align-items:center;justify-content:center;width:52px;height:48px;text-decoration:none;font-size:clamp(1.8rem,2.4vw,2.4rem);filter:drop-shadow(0 2px 4px #0b0c26ba);transition:transform .25s cubic-bezier(.2,1,.35,1)}
 nav svg {height:1em;width:1em;fill:currentColor}
 nav svg.yt {width:1.33em}
