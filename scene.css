@@ -144,3 +144,9 @@ nav span,.visually-hidden {position:absolute;width:1px;height:1px;overflow:hidde
 
 #play{cursor:grab;border-radius:12%;inset:19% 4% 13%}
 #play:active{cursor:grabbing}
+
+@supports selector(:has(*)) {
+  #play:focus-visible {outline:none}
+  #stage:has(#play:focus-visible) {filter:drop-shadow(0 0 6px #fff) drop-shadow(0 0 3px #1d346d)}
+}
+@media(forced-colors:active){#play:focus-visible{outline:2px solid Highlight}}

@@ -317,9 +317,11 @@ const pluck=(()=>{
     const when=ctx.currentTime;
     src.start(when,.004);
     const stamp=ctx.getOutputTimestamp?.();
-    if(stamp?.performanceTime){
-      const delay=stamp.performanceTime+1000*(when-stamp.contextTime)-performance.now();
-      console.debug('Guitarkun contact '+Math.round(age*1000)+'ms, output estimate +'+Math.round(delay)+'ms');
+    const output=stamp?.performanceTime?stamp.performanceTime+1000*(when-stamp.contextTime)-performance.now():null;
+    const panel=document.querySelector('#impact-check');
+    if(panel?.tagName){
+      const log=[Math.round(age*1000),Math.round((performance.now()-flight.started)),Math.round(1000*flight.lastStep),output===null?'—':Math.round(output)];
+      panel.textContent=(panel.textContent+' '+log.join('/')+' ms\n').split('\n').slice(-8).join('\n');
     }
   };
   trigger.rotate=(dx,dy)=>{
@@ -401,7 +403,7 @@ function toss(vx,vy,distance){
   flight={x:flight?.x||0,y:flight?.y||0,z,scale:1/(1+z),
     vx:vx*gain,vy:vy<0?-up*(4.7+power*3.6)*ppm:Math.min(6*ppm,vy*gain),
     vz:(.28+power*.83+up*(.62+power*.89))*Math.max(0,1-z/5),
-    age:0,lastHit:-1,unit,w,h,cx:stage.offsetLeft,cy,floor,ppm,
+    started:performance.now(),lastTick:performance.now(),age:0,lastHit:-1,unit,w,h,cx:stage.offsetLeft,cy,floor,ppm,
     vanX:innerWidth*.5,vanY:floor-innerHeight*(tall.matches?.115:.087),
     bounds:{},phase:'air',landed:0};
 }
@@ -510,7 +512,11 @@ function advanceFlight(dt){
   }
   if(impact>.13&&f.age-f.lastHit>.09){
     f.lastHit=f.age;
-    pluck.knock(Math.min(1,impact)*Math.sqrt(f.scale),f.age);
+    const strength=Math.min(1,impact)*Math.sqrt(f.scale);
+    if(!f.impact||strength>f.impact){
+      f.impact=strength;
+      f.contactAge=f.age;
+    }
   }
   if(f.phase==='roll'&&!f.vx&&!f.vz&&f.age-f.landed>=.94){
     f.phase='rest';f.wait=0;
@@ -586,6 +592,8 @@ document.querySelectorAll('nav a').forEach((link,i)=>{
 });
 function frame(now){
   const elapsed=Math.max(0,(now-prev)*.001);
+  const flightDt=flight?Math.min(3,Math.max(0,(now-flight.lastTick)*.001)):0;
+  if(flight)flight.lastTick=Math.max(now,flight.lastTick);
   const dt=Math.min(.06,elapsed);prev=now;time+=dt;
   pluck.update();
   idle();
@@ -619,7 +627,17 @@ function frame(now){
     still.hidden=false;
     still.style.transform='rotateY('+x*26+'deg) rotateX('+(-y*18)+'deg) rotate('+(.195-incline)+'rad)';
   }
-  advanceFlight(Math.min(.15,elapsed));
+  // Catch up after missed frames without turning a one-second gap into
+  // slow motion or playing a string of old collisions in the same frame.
+  if(flight){
+    flight.lastStep=flightDt;
+    const steps=Math.max(1,Math.ceil(flightDt*30));
+    for(let i=0;i<steps&&flight;i++)advanceFlight(flightDt/steps);
+    if(flight?.impact){
+      pluck.knock(flight.impact,flight.contactAge);
+      flight.impact=0;
+    }
+  }
   const f=flight,scale=f?.scale??1,far=1-scale;
   const fx=f?f.x*scale+(f.vanX-f.cx)*far:0;
   const fy=f?f.y*scale+(f.vanY-f.cy)*far:0;
