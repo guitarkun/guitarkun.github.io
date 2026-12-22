@@ -88,3 +88,9 @@ input[type=radio],input[type=color]{position:absolute;inset:0;width:100%;height:
  .preview:active{animation-play-state:paused}
  @keyframes hover-guitar{0%,100%{transform:translateY(1%)}50%{transform:translateY(-1%)}}
 }
+/* Keep the palette in place when the second download becomes available. */
+#note, #original:not([hidden]) {line-height:1.25rem;padding:0;margin:12px 0 0}
+#download[href] + #note:has(+ #original:not([hidden])) {
+  position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%)
+}
+@media(max-width:370px){#original:not([hidden]){font-size:.73rem}}

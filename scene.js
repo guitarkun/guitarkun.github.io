@@ -184,6 +184,8 @@ async function watchTilt(){
 }
 function follow(e){
   if(!e.isPrimary||e.target?.closest?.('#tone-panel,#brand,#sound'))return;
+  // Turn toward the front as the pointer approaches the dressing room.
+  if(e.target?.closest?.('.model-link')){center();return}
   if(e.pointerType==='mouse'){
     mobile=false;pointer=null;
   }else{

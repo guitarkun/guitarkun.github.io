@@ -120,5 +120,25 @@
      link.href=originalFile;link.download=originalFile;link.removeAttribute('aria-disabled');
    }
  }
+ // Browsers without cross-document transitions still move the live preview
+ // from the home position. Direct visits and reloads keep the studio layout.
+ function enterStudio(){
+   if(!document.referrer || !canvas.animate || matchMedia('(prefers-reduced-motion: reduce)').matches)return;
+   const previous=new URL(document.referrer);
+   if(previous.origin!==location.origin || !['/','/index.html','/en.html'].includes(previous.pathname))return;
+   if(performance.getEntriesByType('navigation')[0]?.type!=='navigate')return;
+   let native=false;
+   window.addEventListener('pagereveal',e=>{native=!!e.viewTransition},{once:true});
+   requestAnimationFrame(()=>{
+     if(native || (CSS.supports('selector(:active-view-transition)') && document.documentElement.matches(':active-view-transition')))return;
+     const frame=get('.preview'),rect=frame.getBoundingClientRect();
+     const x=innerWidth/2-rect.left-rect.width/2;
+     const y=innerHeight*(innerWidth/innerHeight <= .8 ? .516 : .575)-rect.top-rect.height/2;
+     document.body.classList.add('entering');
+     frame.animate([{translate:x+'px '+y+'px'},{translate:'0px 0px'}],
+       {duration:760,easing:'cubic-bezier(.3,0,.15,1)'}).finished.then(()=>document.body.classList.remove('entering'));
+   });
+ }
  start();
+ enterStudio();
 })();
