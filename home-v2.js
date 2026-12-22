@@ -671,7 +671,7 @@ const pluck=(()=>{
         if(due<performance.now()-35)continue;
         const src=ctx.createBufferSource(),volume=ctx.createGain();
         src.buffer=impactBuffer;
-        volume.gain.value=.37*force;
+        volume.gain.value=.37*force*10**(3/20); // +3 dB before direct and reflected paths
         src.connect(volume).connect(streetBus);
         impacts.add(src);
         src.onended=()=>{impacts.delete(src);src.disconnect();volume.disconnect()};
