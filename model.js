@@ -52,25 +52,50 @@ void main(){
   col=min(col,vec3(.88))+.12*(1.-exp(-max(vec3(0.),col-.88)*8.33));
   gl_FragColor=vec4(pow(max(col,vec3(0.)),vec3(.4545)),1.);
 }`;
+// Undo _tools/pack.cjs in place. Each accessor occupies its own view in v02.
+function restoreGLB(buffer){
+  const header=new DataView(buffer);
+  if(header.getUint32(0,true)!==0x31444b47 || header.getUint32(8,true)!==buffer.byteLength)
+    throw Error('Unexpected preview format');
+  const size=header.getUint32(12,true);
+  const asset=JSON.parse(new TextDecoder().decode(new Uint8Array(buffer,20,size)));
+  const scratch=new Uint8Array(Math.max(...asset.bufferViews.map(view=>view.byteLength)));
+  for(const acc of asset.accessors){
+    const view=asset.bufferViews[acc.bufferView];
+    const offset=28+size+view.byteOffset;
+    const n=acc.count,bytes=acc.componentType===5123?2:4;
+    const stride=view.byteLength/n;
+    scratch.set(new Uint8Array(buffer,offset,view.byteLength));
+    for(let j=0;j<stride;j+=bytes){
+      let value=0;
+      for(let i=0,p=offset+j;i<n;i++,p+=stride){
+        let delta=0;
+        for(let k=0;k<bytes;k++)delta|=scratch[(j+k)*n+i]<<(8*k);
+        value=(value+delta)|0;
+        if(bytes===2)header.setUint16(p,value,true);
+        else header.setUint32(p,value,true);
+      }
+    }
+  }
+  header.setUint32(0,0x46546c67,true);
+  return {binary:buffer,jsonLength:size,asset};
+}
 async function readGuitarkun() {
   async function bytes(url){
     const response=await fetch(url,{priority:'high'});
     if(!response.ok)throw Error('Missing model');
     return response.arrayBuffer();
   }
-  // The preview is the unmodified v02 GLB compressed with gzip -n -9.
-  // Continue to serve the original file for downloads and older browsers.
-  let binary;
+  // Start inflating while the rest of the model is still in flight.
   if(typeof DecompressionStream==='function'){
     try{
-      const file=await bytes('v02-preview.bin');
-      const stream=new Blob([file]).stream().pipeThrough(new DecompressionStream('gzip'));
-      const unpacked=await new Response(stream).arrayBuffer();
-      const header=new DataView(unpacked);
-      if(header.getUint32(0,true)===0x46546c67 && header.getUint32(8,true)===unpacked.byteLength)binary=unpacked;
-    }catch{ /* Fall through to the original. */ }
+      const response=await fetch('v02-delta.bin',{priority:'high'});
+      if(!response.ok)throw Error('Missing preview');
+      const inflated=response.body.pipeThrough(new DecompressionStream('gzip'));
+      return restoreGLB(await new Response(inflated).arrayBuffer());
+    }catch{ /* Use the canonical download if streaming or unpacking fails. */ }
   }
-  if(!binary)binary=await bytes('Guitarkun_v02.glb');
+  const binary=await bytes('Guitarkun_v02.glb');
   const dv=new DataView(binary);
   const jsonLength=dv.getUint32(12,true);
   const asset=JSON.parse(new TextDecoder().decode(new Uint8Array(binary,20,jsonLength)));
@@ -110,16 +135,17 @@ async function openModel(canvas,source) {
   const maple=new Image();
   const path=URL.createObjectURL(new Blob([bytes(asset.images[0].bufferView)],{type:'image/png'}));
   maple.src=path;
-  try{await maple.decode()}finally{URL.revokeObjectURL(path)}
+  const decoded=maple.decode().finally(()=>URL.revokeObjectURL(path));
   const program=gl.createProgram();
   for(const [stage,src] of [[gl.VERTEX_SHADER,vertexSource],[gl.FRAGMENT_SHADER,fragmentSource]]){
     const shader=gl.createShader(stage);
     gl.shaderSource(shader,src);
     gl.compileShader(shader);
-    if(!gl.getShaderParameter(shader,gl.COMPILE_STATUS)) throw Error(gl.getShaderInfoLog(shader));
+    // Check link status once, after the texture decode, to avoid GPU stalls.
     gl.attachShader(program,shader);
   }
   gl.linkProgram(program);
+  await decoded;
   if(!gl.getProgramParameter(program,gl.LINK_STATUS))throw Error(gl.getProgramInfoLog(program));
   gl.useProgram(program);
   const uniforms={};
@@ -130,14 +156,18 @@ async function openModel(canvas,source) {
   for(const key of [gl.TEXTURE_WRAP_S,gl.TEXTURE_WRAP_T])gl.texParameteri(gl.TEXTURE_2D,key,gl.CLAMP_TO_EDGE);
   gl.texParameteri(gl.TEXTURE_2D,gl.TEXTURE_MIN_FILTER,gl.LINEAR);
   gl.uniform1i(uniforms.wood,0);
-  const buffers=new Map();
+  const buffers=new Map(),uploaded=new Map();
   function buffer(id,element=false){
     const acc=asset.accessors[id];
     if(!buffers.has(id)){
       const target=element?gl.ELEMENT_ARRAY_BUFFER:gl.ARRAY_BUFFER;
-      const handle=gl.createBuffer();
-      gl.bindBuffer(target,handle);
-      gl.bufferData(target,bytes(acc.bufferView),gl.STATIC_DRAW);
+      let handle=uploaded.get(acc.bufferView);
+      if(!handle){
+        handle=gl.createBuffer();
+        gl.bindBuffer(target,handle);
+        gl.bufferData(target,bytes(acc.bufferView),gl.STATIC_DRAW);
+        uploaded.set(acc.bufferView,handle);
+      }
       buffers.set(id,{handle,count:acc.count,type:acc.componentType,start:acc.byteOffset||0});
     }
     return buffers.get(id);

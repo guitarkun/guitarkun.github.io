@@ -410,7 +410,10 @@ function frame(now){
     }
     currentPose=orbit?.pose||goal;
     draw(currentPose);
-    still.hidden=true;
+    if(!still.hidden){
+      still.hidden=true;
+      performance.mark?.('guitarkun-first-3d-frame');
+    }
   }else {
     still.hidden=false;
     still.style.transform='rotateY('+x*26+'deg) rotateX('+(-y*18)+'deg) rotate('+(.195-incline)+'rad)';
