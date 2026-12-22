@@ -41,7 +41,7 @@ void main(){
   float key=max(dot(n,L),0.);
   float gloss=max(dot(n,halfV),0.);
   vec3 alb=paint;
-  if(kind==4) alb=pow(texture2D(wood,tex).rgb,vec3(2.2));
+  if(kind==4) alb*=pow(texture2D(wood,tex).rgb,vec3(2.2));
   vec3 sky=vec3(.455,.501,.651)+.14*n.y;
   vec3 pink=vec3(1.,.61,.64)*max(-n.y,0.)*.25;
   vec3 col=alb*(sky+pink+vec3(.71,.61,.49)*key);
@@ -58,14 +58,18 @@ void main(){
   col=min(col,vec3(.88))+.12*(1.-exp(-max(vec3(0.),col-.88)*8.33));
   gl_FragColor=vec4(pow(max(col,vec3(0.)),vec3(.4545)),1.);
 }`;
-async function openModel(canvas) {
-  const gl=canvas.getContext('webgl',{antialias:true,alpha:true,premultipliedAlpha:true});
-  if(!gl) throw Error('WebGL unavailable');
+async function readGuitarkun() {
   const response=await fetch('Guitarkun_v02.glb');
   if(!response.ok)throw Error('Missing model');
   const binary=await response.arrayBuffer(),dv=new DataView(binary);
   const jsonLength=dv.getUint32(12,true);
   const asset=JSON.parse(new TextDecoder().decode(new Uint8Array(binary,20,jsonLength)));
+  return {binary,jsonLength,asset};
+}
+async function openModel(canvas,source) {
+  const gl=canvas.getContext('webgl',{antialias:true,alpha:true,premultipliedAlpha:true});
+  if(!gl) throw Error('WebGL unavailable');
+  const {binary,jsonLength,asset}=source||await readGuitarkun();
   function bytes(i){
     const view=asset.bufferViews[i];
     return new Uint8Array(binary,28+jsonLength+(view.byteOffset||0),view.byteLength);
@@ -113,7 +117,7 @@ async function openModel(canvas) {
       const attrs=prim.attributes;
       const fields=[attrs.POSITION,attrs.NORMAL,attrs.TEXCOORD_0].map(id=>id===undefined?null:buffer(id));
       const material=asset.materials[prim.material].pbrMetallicRoughness;
-      list.push({translation,fields,indices:buffer(prim.indices,true),kind:prim.material,paint:(material.baseColorFactor||[1,1,1]).slice(0,3)});
+      list.push({translation,fields,indices:buffer(prim.indices,true),kind:material.baseColorTexture?4:prim.material,material});
     }
     for(const child of node.children||[])load(child,translation);
   }
@@ -132,7 +136,9 @@ async function openModel(canvas) {
     gl.uniform3f(uniforms.angles,yaw,pitch,roll);
     for(const item of list){
       gl.uniform3fv(uniforms.offset,item.translation);
-      gl.uniform3fv(uniforms.paint,item.paint);
+      const paint=item.material.baseColorFactor;
+      if(paint) gl.uniform3f(uniforms.paint,paint[0],paint[1],paint[2]);
+      else gl.uniform3f(uniforms.paint,1,1,1);
       gl.uniform1i(uniforms.kind,item.kind);
       item.fields.forEach((field,i)=>{
         const slot=slots[i];

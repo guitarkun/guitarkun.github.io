@@ -1,0 +1,78 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>ギターくんの着せ替え・3Dモデル配布｜ギターの妖精 ギターくん</title>
+<meta name="description" content="ギターくんのボディカラーと指板を選んで、着せ替えた3DモデルをGLB形式でダウンロードできます。">
+<link rel="canonical" href="https://guitarkun.github.io/model.html">
+<link rel="alternate" hreflang="ja" href="https://guitarkun.github.io/model.html">
+<link rel="alternate" hreflang="en" href="https://guitarkun.github.io/model-en.html">
+<link rel="alternate" hreflang="x-default" href="https://guitarkun.github.io/model.html">
+<meta name="theme-color" content="#4673b7">
+<link rel="stylesheet" href="studio.css">
+<link rel="preload" href="Guitarkun_v02.glb" as="fetch" crossorigin>
+</head>
+<body>
+<svg width="0" height="0" aria-hidden="true" class="defs"><defs>
+  <filter id="whiteInk" color-interpolation-filters="sRGB"><feColorMatrix type="matrix" values="0 0 0 0 1 0 0 0 0 1 0 0 0 0 1 -0.4 -0.4 -0.4 0 1.14"/></filter>
+</defs></svg>
+<div class="street" aria-hidden="true"></div>
+<header>
+  <a class="logo" href="./"><img src="mark.webp" width="771" height="245" alt="ギターの妖精 ギターくん"></a>
+  <a class="back" href="./"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M20 12H4m7-7-7 7 7 7"/></svg>トップに戻る</a>
+</header>
+<main>
+  <section class="display" aria-label="3Dプレビュー">
+    <div class="preview">
+      <img id="fallback" src="still.png" alt="" draggable="false">
+      <canvas id="viewer" width="1600" height="1000" tabindex="0" aria-label="ギターくん。ドラッグまたは矢印キーで回転。ダブルタップかホームキーで正面に戻ります。"></canvas>
+    </div>
+    <div class="hint" role="status">
+      <svg viewBox="0 0 32 22" aria-hidden="true"><path d="M7 5C-1 8 1 15 16 15c14 0 18-7 9-10M12 11l4 4-4 4"/><path d="M11 4q5-1 10 0" stroke-dasharray="1 4"/></svg>
+      <span>読み込み中…</span>
+    </div>
+  </section>
+  <section class="panel" aria-labelledby="heading">
+    <div class="topline">
+      <div class="version">DRESS UP</div>
+      <button class="reset" type="button" disabled><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 5v6h6M4 11a8 8 0 1 1 1.8 6"/></svg>リセット</button>
+    </div>
+    <h1 id="heading">ギターくんの着せ替え</h1>
+    <fieldset id="colors" disabled>
+      <legend>ボディカラー</legend>
+      <div class="swatches">
+        <label style="--color:#f8fafd"><input type="radio" name="color" value="#f8fafd" aria-label="ホワイト" checked><span></span></label>
+        <label style="--color:#fba5ba"><input type="radio" name="color" value="#fba5ba" aria-label="ピンク"><span></span></label>
+        <label style="--color:#ffd065"><input type="radio" name="color" value="#ffd065" aria-label="イエロー"><span></span></label>
+        <label style="--color:#85dfc2"><input type="radio" name="color" value="#85dfc2" aria-label="ミント"><span></span></label>
+        <label style="--color:#83bff7"><input type="radio" name="color" value="#83bff7" aria-label="ブルー"><span></span></label>
+        <label style="--color:#b39bea"><input type="radio" name="color" value="#b39bea" aria-label="ラベンダー"><span></span></label>
+        <label style="--color:#343746"><input type="radio" name="color" value="#343746" aria-label="チャコール"><span></span></label>
+      </div>
+      <div class="custom">
+        <label class="picker"><span class="wheel"></span>好きな色を選ぶ<input type="color" id="paint" value="#f8fafd" aria-label="好きなボディカラーを選ぶ"></label>
+        <input id="hex" value="#F8FAFD" maxlength="7" spellcheck="false" autocapitalize="characters" autocomplete="off" aria-label="カラーコード">
+      </div>
+    </fieldset>
+    <fieldset id="woods" disabled>
+      <legend>指板</legend>
+      <div class="boards">
+        <label><input type="radio" name="wood" value="maple" checked><span><i class="maple"></i>メイプル</span></label>
+        <label><input type="radio" name="wood" value="rosewood"><span><i class="rosewood"></i>ローズウッド</span></label>
+      </div>
+    </fieldset>
+    <a id="download" aria-disabled="true" download="Guitarkun_v02.glb">
+      <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3v12m-5-5 5 5 5-5M4 15v4a1 1 0 0 0 1 1h14a1 1 0 0 0 1-1v-4"/></svg>
+      <span id="download-label">通常版をダウンロード</span>
+    </a>
+    <p id="note" role="status">3Dモデル（GLB・v02）</p>
+    <a id="original" href="Guitarkun_v02.glb" download hidden>白いギターくんの通常版をダウンロード</a>
+    <noscript><a href="Guitarkun_v02.glb" download>通常版をダウンロード</a></noscript>
+  </section>
+</main>
+<script src="model.js?v=custom1"></script>
+<script src="finish.js"></script>
+<script src="studio.js"></script>
+</body>
+</html>
