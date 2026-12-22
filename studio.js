@@ -3,11 +3,11 @@
  const get=s=>document.querySelector(s);
  const en=document.documentElement.lang==='en';
  const canvas=get('#viewer'),link=get('#download'),hint=get('.hint span');
- const picker=get('#paint'),hex=get('#hex'),reset=get('.reset');
+ const reset=get('.reset');
  const samples=[...document.querySelectorAll('input[name=color]')];
  const woodButtons=[...document.querySelectorAll('input[name=wood]')];
  const white='#f8fafd',originalWood='maple',originalFile='Guitarkun_v02.glb';
- let color=white,wood=originalWood,finish,source,draw,blobURL,pending;
+ let color=white,wood=originalWood,finish,source,draw,blobURL;
  let pose=spinPose.face();
  const label=get('#download-label'),original=get('#original'),defaultLabel=label.textContent;
  const notice=get('.hint');
@@ -37,10 +37,10 @@
    else return;
    e.preventDefault();
  });
- const panel=get('.panel'),undo=get('#undo'),error=get('#code-error'),colorName=get('#color-name');
+ const panel=get('.panel'),undo=get('#undo'),colorName=get('#color-name');
  const reduced=matchMedia('(prefers-reduced-motion: reduce)');
  const historyStack=[];
- let feedback,editing=false,paintFrame=0,shown=white;
+ let feedback,paintFrame=0;
  function clearURL(){
    if(blobURL){URL.revokeObjectURL(blobURL);blobURL=null}
  }
@@ -50,10 +50,9 @@
    label.textContent=text;
  }
  function normalLabel(){
-   downloadState('ready',original.hidden?defaultLabel:(en?'Download this look':'この姿でダウンロード'));
+   downloadState('ready',original.hidden?defaultLabel:(en?'Download this 3D model':'この姿の3Dモデルをダウンロード'));
  }
  function refreshDownload(){
-   clearTimeout(pending);
    try{
      const standard=color===white&&wood===originalWood;
      original.hidden=standard;
@@ -62,7 +61,7 @@
        clearURL();
      }else{
        const next=URL.createObjectURL(finish.exportGLB(color,wood));
-       link.href=next;link.download='Guitarkun_v02_'+color.slice(1).toUpperCase()+'_'+wood+'.glb';
+       link.href=next;link.download='Guitarkun_v02_'+(color.startsWith('#')?color.slice(1).toUpperCase():color)+'_'+wood+'.glb';
        clearURL();blobURL=next;
      }
      link.removeAttribute('aria-disabled');
@@ -92,37 +91,30 @@
    if(link.dataset.state==='error'&&['Enter',' '].includes(e.key)){e.preventDefault();link.click()}
  });
  function syncInputs(){
-   picker.value=color;
-   hex.value=color.toUpperCase();
-   hex.removeAttribute('aria-invalid');error.hidden=true;
-   panel.style.setProperty('--choice',color);
-   const [r,g,b]=color.slice(1).match(/../g).map(s=>parseInt(s,16));
-   panel.style.setProperty('--on-paint',r*.299+g*.587+b*.114<130?'white':'var(--ink)');
+   const tone={glass:'#b7e6f5',metal:'#aab5ca',hologram:'#c3acff'}[color];
+   panel.style.setProperty('--choice',tone||color);
+   panel.style.setProperty('--badge',tone?'url(#'+color+')':color);
+   panel.style.setProperty('--on-paint',color==='#343746'?'white':'var(--ink)');
    const i=samples.findIndex(el=>el.value===color);
-   panel.style.setProperty('--focus',i<0?'13%':(13+74*i/(samples.length-1))+'%');
+   panel.style.setProperty('--focus',(i<7?13+74*i/6:[24,46,74][i-7])+'%');
    colorName.textContent=samples[i]?.getAttribute('aria-label')||'';
-   const custom=get('.picker');
-   if(i<0)custom.setAttribute('aria-current','true');else custom.removeAttribute('aria-current');
    for(const radio of samples)radio.checked=radio.value===color;
    for(const radio of woodButtons)radio.checked=radio.value===wood;
    undo.disabled=!historyStack.length;
  }
  // Blend paint on the live model only. Every GLB uses the exact target
  // color, including downloads made while a transition is still playing.
- function paint(animate){
+ function paint(from){
    cancelAnimationFrame(paintFrame);
-   if(!animate||!draw||reduced.matches||shown===color){
-     shown=color;finish.apply(color,wood);render();return;
-   }
-   const rgb=c=>c.slice(1).match(/../g).map(v=>parseInt(v,16));
-   const start=performance.now(),a=rgb(shown),b=rgb(color);
+   if(!from||!draw||reduced.matches){render();return}
+   const start=performance.now();
    function step(now){
-     const t=Math.min(1,Math.max(0,(now-start)/180)),p=1-(1-t)**3;
-     shown=t===1?color:'#'+a.map((v,i)=>Math.round(v+(b[i]-v)*p).toString(16).padStart(2,'0')).join('');
-     finish.apply(shown,wood);render();
+     const t=Math.min(1,Math.max(0,(now-start)/200));
+     finish.apply(color,wood,from,1-(1-t)**3);
+     render();
      if(t<1)paintFrame=requestAnimationFrame(step);
    }
-   paintFrame=requestAnimationFrame(step);
+   step(start);
  }
  function pulse(el,keyframes,duration){
    if(reduced.matches||!el.animate)return;
@@ -131,52 +123,31 @@
  }
  function update(value,nextWood=wood,mode='select'){
    const next=value.toLowerCase(),changed=next!==color||wood!==nextWood;
-   if(changed&&mode!=='restore'&&mode!=='undo'&&!editing){
+   if(changed&&mode!=='restore'&&mode!=='undo'){
      historyStack.push({color,wood});
      if(historyStack.length>60)historyStack.shift();
    }
-   const defer=mode==='picker';
-   editing=defer&&(editing||changed);
+   const from=changed&&color!==next&&mode!=='restore'?finish?.snapshot():null;
    color=next;wood=nextWood;
    syncInputs();
    if(!finish)return;
    saveFinish();
-   clearTimeout(pending);
-   if(defer){
-     link.removeAttribute('href');link.setAttribute('aria-disabled','true');
-     downloadState('pending',en?'Preparing model…':'モデルを準備中…');
-     pending=setTimeout(refreshDownload,80);
-   }else refreshDownload();
-   paint(changed&&!defer&&mode!=='restore');
-   if(changed&&!defer&&draw){
+   finish.apply(color,wood);
+   refreshDownload();
+   paint(from);
+   if(changed&&draw&&mode!=='restore'){
      pulse(get('.badge'),[{transform:'skewX(7deg)'},{transform:'skewX(7deg) rotate(-13deg) scale(1.1)'},{transform:'skewX(7deg)'}],310);
      pulse(canvas,[{transform:'none'},{transform:'translateY(-1.4%) rotate(-.55deg)'},{transform:'none'}],300);
    }
  }
  for(const radio of samples)radio.onchange=()=>update(radio.value);
  for(const radio of woodButtons)radio.onchange=()=>update(color,radio.value);
- picker.oninput=()=>update(picker.value,wood,'picker');
- picker.onchange=()=>update(picker.value);
- picker.onblur=()=>{if(editing)update(picker.value)};
- function commitCode(){
-   let code=hex.value.trim().replace(/^#/,'');
-   if(/^[0-9a-f]{3}$/i.test(code))code=code.replace(/./g,'$&$&');
-   if(/^[0-9a-f]{6}$/i.test(code)){update('#'+code);return true}
-   error.hidden=false;hex.setAttribute('aria-invalid','true');return false;
- }
- hex.onfocus=()=>hex.select();
- hex.oninput=()=>{error.hidden=true;hex.removeAttribute('aria-invalid')};
- hex.onchange=commitCode;
- hex.onkeydown=e=>{
-   if(e.key==='Enter'){e.preventDefault();if(commitCode())hex.blur()}
-   if(e.key==='Escape'){syncInputs();hex.blur()}
- };
  undo.onclick=()=>{
    const last=historyStack.pop();
    if(last)update(last.color,last.wood,'undo');
  };
  window.addEventListener('keydown',e=>{
-   if((e.ctrlKey||e.metaKey)&&!e.shiftKey&&e.key.toLowerCase()==='z'&&e.target!==hex&&!undo.disabled){
+   if((e.ctrlKey||e.metaKey)&&!e.shiftKey&&e.key.toLowerCase()==='z'&&!undo.disabled){
      e.preventDefault();undo.click();
    }
  });

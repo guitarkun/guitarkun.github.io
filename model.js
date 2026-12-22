@@ -9,12 +9,13 @@ uniform vec3 offset;
 uniform mat3 rotation;
 uniform float framing;
 varying vec3 N, P;
-varying vec2 tex;
+varying vec2 tex, localPos;
 vec3 pose(vec3 v){
   return rotation*vec3(v.x,-v.z,v.y);
 }
 void main(){
   tex=uv;
+  localPos=vec2(pos.x,-pos.z);
   N=pose(normal);
   P=pose(pos+offset);
   float lens=1.0-.43*P.z;
@@ -23,10 +24,36 @@ void main(){
 const fragmentSource = `
 precision highp float;
 varying vec3 N,P;
-varying vec2 tex;
+varying vec2 tex, localPos;
 uniform sampler2D wood;
 uniform int kind;
 uniform vec3 paint;
+uniform sampler2D city;
+uniform vec3 coat;
+uniform float shell;
+uniform mat3 rotation;
+// Warp the reflected view over a gently crowned top. Mirror the city
+// at the panorama seam, and retain the clouds even at steep angles.
+vec3 chrome(vec3 n,vec3 v,vec2 p,float edge){
+  vec2 bend=p*vec2(.58,.56);
+  bend+=.024*sin(p.yx*4.+p*1.3);
+  vec3 d=reflect(-v,normalize(n+rotation*vec3(bend*shell,0.)));
+  float u=atan(d.x,abs(d.z)+.0001)*.285+.5;
+  float y=d.y+.24*d.x*d.x;
+  vec2 coord=vec2(1.-abs(mod(u,2.)-1.),.61-.57*y);
+  vec3 env=texture2D(city,coord).rgb;
+  float luma=dot(env,vec3(.27,.63,.1));
+  float horizon=smoothstep(-.22,-.10,y);
+  float silver=clamp((luma-.5)*1.52+.45,.08,.96);
+  silver=mix(.16+.56*abs(y),silver,horizon);
+  vec3 metal=vec3(silver)*vec3(.93,.976,1.)+(env-luma)*.19;
+  float band=abs(y-.28+.18*d.x);
+  metal+=.76*(1.-smoothstep(.025,.15,band));
+  metal+=.57*(1.-smoothstep(.012,.048,abs(y+.42+.21*d.x)));
+  metal+=.86*pow(max(0.,dot(d,normalize(vec3(-.6,.25,.78)))),40.);
+  metal+=.27*edge+.22*(1.-smoothstep(.012,.13,abs(y+.86-.12*d.x)));
+  return metal*metal+vec3(.024,.027,.033);
+}
 void main(){
   vec3 n=normalize(N);
   vec3 view=normalize(vec3(0.,0.,2.32)-P);
@@ -49,8 +76,32 @@ void main(){
   } else {
     col+=.17*fres+.21*pow(gloss,68.)+.03*pow(gloss,12.);
   }
+  float alpha=1.;
+  if(dot(coat,vec3(1.))>0.){
+    vec2 p=(localPos+vec2(.264,0.))*vec2(4.2,6.);
+    float edge=1.-abs(dot(n,view));
+    vec3 finish=vec3(0.);
+    if(coat.x>0.){
+      float streak=1.-smoothstep(.05,.34,abs(p.x+.52*p.y+1.25*r.x+.6*r.y+.46));
+      float rim=smoothstep(.05,.55,edge);
+      vec3 glass=mix(vec3(.49,.91,1.),vec3(.06,.56,.86),rim);
+      glass+=vec3(.67,.76,.85)*(streak+smoothstep(.38,.95,edge));
+      glass+=.68*pow(gloss,26.);
+      finish+=coat.x*glass;
+      alpha=mix(1.,clamp(.78-.35*shell+rim*.54+streak*.32,.35,1.),coat.x);
+    }
+    if(coat.y>0.)finish+=coat.y*chrome(n,view,p,edge);
+    if(coat.z>0.){
+      float phase=16.*localPos.x+10.*localPos.y+4.3+4.4*r.x-3.8*r.y+5.*edge;
+      vec3 spectrum=.5+.5*cos(vec3(phase)-vec3(0.,2.094395,4.18879));
+      float sheen=pow(.5+.5*cos(phase*2.+p.y*2.1),10.);
+      vec3 foil=.13+.83*spectrum*spectrum+.13*spectrum;
+      finish+=coat.z*(foil*(.64+.54*key)+.55*sheen+.28*edge+.45*pow(gloss,22.));
+    }
+    col=col*(1.-dot(coat,vec3(1.)))+finish;
+  }
   col=min(col,vec3(.88))+.12*(1.-exp(-max(vec3(0.),col-.88)*8.33));
-  gl_FragColor=vec4(pow(max(col,vec3(0.)),vec3(.4545)),1.);
+  gl_FragColor=vec4(pow(max(col,vec3(0.)),vec3(.4545))*alpha,alpha);
 }`;
 // Undo _tools/pack.cjs in place. Each accessor occupies its own view in v02.
 function restoreGLB(buffer){
@@ -157,13 +208,28 @@ async function openModel(canvas,source) {
   if(!gl.getProgramParameter(program,gl.LINK_STATUS))throw Error(gl.getProgramInfoLog(program));
   gl.useProgram(program);
   const uniforms={};
-  for(const name of ['rotation','framing','offset','paint','kind','wood']) uniforms[name]=gl.getUniformLocation(program,name);
+  for(const name of ['rotation','framing','offset','paint','kind','wood','coat','shell','city']) uniforms[name]=gl.getUniformLocation(program,name);
   const slots=['pos','normal','uv'].map(name=>gl.getAttribLocation(program,name));
   gl.bindTexture(gl.TEXTURE_2D,gl.createTexture());
   gl.texImage2D(gl.TEXTURE_2D,0,gl.RGBA,gl.RGBA,gl.UNSIGNED_BYTE,maple);
   for(const key of [gl.TEXTURE_WRAP_S,gl.TEXTURE_WRAP_T])gl.texParameteri(gl.TEXTURE_2D,key,gl.CLAMP_TO_EDGE);
   gl.texParameteri(gl.TEXTURE_2D,gl.TEXTURE_MIN_FILTER,gl.LINEAR);
   gl.uniform1i(uniforms.wood,0);
+  // Upload the existing Shibuya photo only when the mirror finish is used.
+  // The neutral pixel covers the rare case where the photo is still loading.
+  gl.activeTexture(gl.TEXTURE1);
+  gl.bindTexture(gl.TEXTURE_2D,gl.createTexture());
+  gl.texImage2D(gl.TEXTURE_2D,0,gl.RGBA,1,1,0,gl.RGBA,gl.UNSIGNED_BYTE,new Uint8Array([148,156,178,255]));
+  for(const key of [gl.TEXTURE_WRAP_S,gl.TEXTURE_WRAP_T])gl.texParameteri(gl.TEXTURE_2D,key,gl.CLAMP_TO_EDGE);
+  gl.texParameteri(gl.TEXTURE_2D,gl.TEXTURE_MIN_FILTER,gl.LINEAR);
+  gl.uniform1i(uniforms.city,1);
+  const sky=document.querySelector('img.sky');
+  let reflected='',lastPose;
+  function reflectSky(){
+    if(!sky?.naturalWidth||reflected===sky.currentSrc)return;
+    gl.texImage2D(gl.TEXTURE_2D,0,gl.RGBA,gl.RGBA,gl.UNSIGNED_BYTE,sky);
+    reflected=sky.currentSrc;
+  }
   const buffers=new Map(),uploaded=new Map();
   function buffer(id,element=false){
     const acc=asset.accessors[id];
@@ -202,7 +268,7 @@ async function openModel(canvas,source) {
       if(!buffers.has(attrs.POSITION))bound(attrs.POSITION,translation);
       const fields=[attrs.POSITION,attrs.NORMAL,attrs.TEXCOORD_0].map(id=>id===undefined?null:buffer(id));
       const mat=asset.materials[prim.material],material=mat.pbrMetallicRoughness;
-      list.push({translation,fields,indices:buffer(prim.indices,true),kind:material.baseColorTexture?4:prim.material,material,fitting:mat.name==='Tuners and switch'});
+      list.push({shell:asset.meshes[node.mesh].name==='Body • double cutaway',translation,fields,indices:buffer(prim.indices,true),kind:material.baseColorTexture?4:prim.material,material,fitting:mat.name==='Tuners and switch'});
     }
     for(const child of node.children||[])load(child,translation);
   }
@@ -220,12 +286,20 @@ async function openModel(canvas,source) {
   }
   resize();
   new ResizeObserver(resize).observe(canvas);
+  for(const item of list)item.coated=source?.coating?.surfaces.includes(item.material);
+  const coated=list.filter(item=>item.coated),opaque=list.filter(item=>!item.coated);
+  const plain=[0,0,0];
   const render=(pose,bounds)=>{
+    lastPose=pose;
+    const weights=source?.coating?.weights||plain;
+    if(weights[1])reflectSky();
     gl.clear(gl.COLOR_BUFFER_BIT|gl.DEPTH_BUFFER_BIT);
     const matrix=poseMatrix(pose);
     gl.uniformMatrix3fv(uniforms.rotation,false,matrix);
     gl.uniform1f(uniforms.framing,framingFor(matrix,corners,bounds));
-    for(const item of list){
+    function drawItem(item){
+      gl.uniform3fv(uniforms.coat,item.coated?weights:plain);
+      gl.uniform1f(uniforms.shell,item.shell?1:0);
       gl.uniform3fv(uniforms.offset,item.translation);
       const paint=item.material.baseColorFactor;
       if(paint) gl.uniform3f(uniforms.paint,paint[0],paint[1],paint[2]);
@@ -242,7 +316,24 @@ async function openModel(canvas,source) {
       gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER,idx.handle);
       gl.drawElements(gl.TRIANGLES,idx.count,idx.type,idx.start);
     }
+    if(weights[0]){
+      // Resolve only the nearest glass surface. This avoids accumulating
+      // opacity over double-sided, overlapping triangles as the body turns.
+      opaque.forEach(drawItem);
+      gl.colorMask(false,false,false,false);
+      coated.forEach(drawItem);
+      gl.colorMask(true,true,true,true);
+      gl.depthFunc(gl.EQUAL);
+      gl.enable(gl.BLEND);
+      gl.blendFunc(gl.ONE,gl.ONE_MINUS_SRC_ALPHA);
+      coated.forEach(drawItem);
+      gl.disable(gl.BLEND);
+      gl.depthFunc(gl.LESS);
+    }else list.forEach(drawItem);
   };
+  const onSky=()=>{if(lastPose&&source?.coating?.weights[1])render(lastPose)};
+  sky?.addEventListener('load',onSky);
+  canvas.addEventListener('webglcontextlost',()=>sky?.removeEventListener('load',onSky),{once:true});
   render.project=(pose,bounds)=>framingFor(poseMatrix(pose),corners,bounds);
   return render;
 }
