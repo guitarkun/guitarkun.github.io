@@ -268,6 +268,27 @@ const pluck=(()=>{
   trigger.hover=midi=>{
     if(live&&ctx.state==='running')trigger(midi);
   };
+  // A palm-muted rake from the existing Strat attacks. Keep it separate
+  // from held notes so contact never cuts a ringing string short.
+  trigger.knock=force=>{
+    if(!active||!live||ctx.state!=='running')return;
+    const at=ctx.currentTime+.003;
+    for(const [i,midi] of [48,55,59].entries()){
+      const sample=bank.get(midi)?.[0];
+      if(!sample)continue;
+      const {buffer,offset}=sample;
+      const src=ctx.createBufferSource(),env=ctx.createGain();
+      const t=at+i*.005,level=(.08+.18*force)*(1-i*.22);
+      src.buffer=buffer;
+      src.playbackRate.value=.8+.18*force;
+      env.gain.setValueAtTime(0,t);
+      env.gain.linearRampToValueAtTime(level,t+.001);
+      env.gain.exponentialRampToValueAtTime(.0001,t+.062+.028*force);
+      src.connect(env).connect(bus);
+      src.onended=()=>{src.disconnect();env.disconnect()};
+      src.start(t,offset);src.stop(t+.095);
+    }
+  };
   trigger.rotate=(dx,dy)=>{
     if(live&&ctx.currentTime<ringingUntil)rotary.move(dx,dy);
   };
@@ -327,12 +348,76 @@ connectFinish('home',()=>({color:homeColor,wood:homeWood}),(color,wood)=>{
   homeColor=color;homeWood=wood;
   homeFinish?.apply(color,wood);
 });
+// A brisk flick launches the home mascot. A slow drag, short turn or
+// release after braking still only rotates it. All velocities are px/s.
+let flight=null;
+function toss(vx,vy,distance){
+  const w=stage.clientWidth,speed=Math.hypot(vx,vy);
+  if(!draw||!w||reduced.matches||distance<Math.max(32,Math.min(100,.1*w))||
+    speed<Math.min(2100,2.2*w))return;
+  const unit=Math.min(w,innerHeight*1.2);
+  const gain=Math.min(1.05,3.1*unit/speed);
+  flight={x:flight?.x||0,y:flight?.y||0,scale:flight?.scale||1,
+    vx:vx*gain,vy:vy*gain,age:0,lastHit:-1,unit,w,h:stage.clientHeight,
+    cx:stage.offsetLeft,cy:stage.offsetTop,bounds:{}};
+}
+function resetFlight(){flight=null}
+window.addEventListener('resize',resetFlight);
+window.addEventListener('blur',resetFlight);
+document.addEventListener('visibilitychange',resetFlight);
+play.addEventListener('pointerdown',e=>{
+  if(flight&&e.isPrimary&&e.button===0){
+    flight.vx=flight.vy=0;
+    flight.age=1.2;
+  }
+});
+function advanceFlight(dt,lift){
+  const f=flight;
+  if(!f)return;
+  if(!draw||reduced.matches){resetFlight();return}
+  if(!spin.held)f.age+=dt;
+  const returning=f.age>=1.2;
+  // Ease slightly into the distance to leave room on narrow screens.
+  if(!spin.held){
+    const target=returning?1:(tall.matches?.70:.83);
+    f.scale+=(target-f.scale)*(1-Math.exp(-dt*(returning?6:16)));
+    if(returning){
+      // Critically damped spring, integrated exactly over this frame.
+      const k=8,decay=Math.exp(-k*dt);
+      const ax=f.vx+k*f.x,ay=f.vy+k*f.y;
+      f.x=(f.x+ax*dt)*decay;f.y=(f.y+ay*dt)*decay;
+      f.vx=(f.vx-k*ax*dt)*decay;f.vy=(f.vy-k*ay*dt)*decay;
+      if(f.age>2.9){resetFlight();return}
+    }else{
+      const decay=Math.exp(-1.25*dt),step=(1-decay)/1.25;
+      f.x+=f.vx*step;f.y+=f.vy*step;
+      f.vx*=decay;f.vy*=decay;
+    }
+  }
+  const b=f.bounds,hw=f.w*f.scale/2,hh=f.h*f.scale/2;
+  const cy=f.cy-lift*1.6*f.h;
+  const left=2-f.cx-b.left*hw,right=innerWidth-2-f.cx-b.right*hw;
+  const top=2-cy-b.top*hh,bottom=innerHeight-2-cy-b.bottom*hh;
+  let impact=0;
+  if((f.x<left&&f.vx<0)||(f.x>right&&f.vx>0)){
+    impact=Math.abs(f.vx);f.vx*=-.68;
+  }
+  if((f.y<top&&f.vy<0)||(f.y>bottom&&f.vy>0)){
+    impact=Math.max(impact,Math.abs(f.vy));f.vy*=-.68;
+  }
+  f.x=Math.max(left,Math.min(right,f.x));
+  f.y=Math.max(top,Math.min(bottom,f.y));
+  if(!returning&&impact>.22*f.unit&&f.age-f.lastHit>.11){
+    f.lastHit=f.age;
+    pluck.knock(Math.min(1,impact/(2.5*f.unit)));
+  }
+}
 let orbit=null,currentPose=spinPose.face();
 const spin=attachSpin(play,()=>stage.clientWidth,(dx,dy)=>{
   if(!draw)return;
   pluck.rotate(dx,dy);
   orbit={pose:spinPose.turn(orbit?.pose||currentPose,dx,dy),until:time+1.65};
-});
+},toss);
 function follow(e){
   if(spin.dragging)return;
   if(!e.isPrimary||e.target?.closest?.('#tone-panel,#brand,#sound'))return;
@@ -399,17 +484,14 @@ function frame(now){
   const incline=10*Math.PI/180+.009*wave+.025*y+.012*x+(calm?0:(tall.matches?.04:.1)*jump);
   const roll=Math.atan((Math.tan(incline)*Math.cos(yaw)+Math.sin(yaw)*Math.sin(pitch))/Math.cos(pitch));
   const lift=calm?0:wave*.012+jump*.055;
-  stage.style.transform='translate(-50%,'+(-50-lift*160)+'%)';
-  shade.style.transform='translate(-50%,-50%) scale('+(1-lift*1.62-Math.abs(x)*.08)+')';
-  shade.style.opacity=String(.9-lift*4);
   if(draw){
     const goal=spinPose.face(yaw,pitch,roll);
-    if(orbit&&!spin.dragging&&!spin.moving&&time>=orbit.until){
+    if(orbit&&!spin.held&&!spin.moving&&(time>=orbit.until||flight?.age>=1.2)){
       orbit.pose=spinPose.settle(orbit.pose,goal,calm?1:1-Math.exp(-dt*5));
       if(orbit.pose===goal)orbit=null;
     }
     currentPose=orbit?.pose||goal;
-    draw(currentPose);
+    draw(currentPose,flight?.bounds);
     if(!still.hidden){
       still.hidden=true;
       performance.mark?.('guitarkun-first-3d-frame');
@@ -418,6 +500,14 @@ function frame(now){
     still.hidden=false;
     still.style.transform='rotateY('+x*26+'deg) rotateX('+(-y*18)+'deg) rotate('+(.195-incline)+'rad)';
   }
+  advanceFlight(dt,lift);
+  const fx=flight?.x||0,fy=flight?.y||0,scale=flight?.scale||1;
+  const height=flight?clamp(-fy/innerHeight):0;
+  stage.style.transform='translate(-50%,'+(-50-lift*160)+'%)'+
+    (flight?' translate('+fx+'px,'+fy+'px) scale('+scale+')':'');
+  shade.style.transform='translate(-50%,-50%) translateX('+fx+'px) scale('+
+    ((1-lift*1.62-Math.abs(x)*.08)*scale*(1-height*.62))+')';
+  shade.style.opacity=String(Math.min(1,.9-lift*4-height));
   requestAnimationFrame(frame);
 }
 async function startModel(){

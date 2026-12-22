@@ -1,6 +1,6 @@
 'use strict';
 // Pointer travel maps to angles, so the same flick feels alike on a phone and a monitor.
-function attachSpin(target, width, turn) {
+function attachSpin(target, width, turn, onFlick) {
   const reducedMotion=matchMedia('(prefers-reduced-motion: reduce)');
   let held=null, moved=false, frame=0;
   const stop=()=>{
@@ -30,14 +30,18 @@ function attachSpin(target, width, turn) {
     if(!e.isPrimary||e.button!==0||held)return;
     stop();moved=false;
     target.setPointerCapture(e.pointerId);
-    held={id:e.pointerId,x:e.clientX,y:e.clientY,t:e.timeStamp,vx:0,vy:0,unit:Math.PI/Math.max(1,width())};
+    held={id:e.pointerId,x:e.clientX,y:e.clientY,startX:e.clientX,startY:e.clientY,
+      t:e.timeStamp,vx:0,vy:0,unit:Math.PI/Math.max(1,width())};
   });
   function move(e){
     if(!held||e.pointerId!==held.id)return;
     const dx=e.clientX-held.x,dy=e.clientY-held.y;
     if((!dx&&!dy)||(!moved&&Math.hypot(dx,dy)<5))return;
     const ax=dx*2*held.unit,ay=dy*2*held.unit;
-    const dt=Math.max(.004,(e.timeStamp-held.t)/1000);
+    // On a re-throw the time spent holding still is not travel time.
+    // Only bound the first motion sample, never the pause at release.
+    const elapsed=Math.max(.004,(e.timeStamp-held.t)/1000);
+    const dt=onFlick&&!moved?Math.min(.08,elapsed):elapsed;
     const weight=moved?1-Math.exp(-dt/.032):1;
     held.vx+=(ax/dt-held.vx)*weight;
     held.vy+=(ay/dt-held.vy)*weight;
@@ -56,6 +60,11 @@ function attachSpin(target, width, turn) {
     const pause=Math.max(0,e.timeStamp-release.t-20);
     const scale=Math.max(0,1-pause/90);
     glide(release.vx*scale,release.vy*scale);
+    if(onFlick&&!reducedMotion.matches){
+      const pixels=scale/(2*release.unit);
+      const distance=Math.hypot(release.x-release.startX,release.y-release.startY);
+      onFlick(release.vx*pixels,release.vy*pixels,distance);
+    }
   });
   function cancel(e){
     if(held&&held.id===e.pointerId)held=null;
@@ -69,7 +78,7 @@ function attachSpin(target, width, turn) {
   window.addEventListener('blur',abort);
   document.addEventListener('visibilitychange',abort);
   reducedMotion.addEventListener?.('change',stop);
-  return {stop,get dragging(){return !!held&&moved},get moving(){return !!frame}};
+  return {stop,get held(){return !!held},get dragging(){return !!held&&moved},get moving(){return !!frame}};
 }
 
 // Compose unit quaternions about screen axes. Even after flipping the guitar

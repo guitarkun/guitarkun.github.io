@@ -111,18 +111,26 @@ function poseMatrix([x,y,z,w]){
 }
 // Fit the projected instrument using thin bounding boxes along the neck.
 // This keeps the normal front view at full size while allowing end-over-end turns.
-function framingFor(m,corners){
-  let extent=0;
+function framingFor(m,corners,bounds){
+  let left=Infinity,right=-Infinity,top=Infinity,bottom=-Infinity;
   for(let i=0;i<corners.length;i+=3){
     const x=corners[i],y=corners[i+1],z=corners[i+2];
     const depth=1-.43*(m[2]*x+m[5]*y+m[8]*z);
     const u=1.76*(m[0]*x+m[3]*y+m[6]*z);
     const v=2.816*(m[1]*x+m[4]*y+m[7]*z+.052);
-    extent=Math.max(extent,Math.abs(u)/depth,Math.abs(v)/depth);
+    const px=u/depth,py=-v/depth;
+    left=Math.min(left,px);right=Math.max(right,px);
+    top=Math.min(top,py);bottom=Math.max(bottom,py);
   }
   // Ease into the fit instead of abruptly changing zoom at the viewport edge.
-  const excess=Math.max(0,extent-.935);
-  return .95/(.95+excess*excess/(excess+.015));
+  const excess=Math.max(0,-left,right,-top,bottom)-.935;
+  const framing=excess>0?.95/(.95+excess*excess/(excess+.015)):1;
+  // Project the same neck and body slices as the shader, in canvas half-units.
+  if(bounds){
+    bounds.left=left*framing;bounds.right=right*framing;
+    bounds.top=top*framing;bounds.bottom=bottom*framing;
+  }
+  return framing;
 }
 async function openModel(canvas,source) {
   const gl=canvas.getContext('webgl',{antialias:true,alpha:true,premultipliedAlpha:true});
@@ -212,11 +220,11 @@ async function openModel(canvas,source) {
   }
   resize();
   new ResizeObserver(resize).observe(canvas);
-  return pose=>{
+  return (pose,bounds)=>{
     gl.clear(gl.COLOR_BUFFER_BIT|gl.DEPTH_BUFFER_BIT);
     const matrix=poseMatrix(pose);
     gl.uniformMatrix3fv(uniforms.rotation,false,matrix);
-    gl.uniform1f(uniforms.framing,framingFor(matrix,corners));
+    gl.uniform1f(uniforms.framing,framingFor(matrix,corners,bounds));
     for(const item of list){
       gl.uniform3fv(uniforms.offset,item.translation);
       const paint=item.material.baseColorFactor;

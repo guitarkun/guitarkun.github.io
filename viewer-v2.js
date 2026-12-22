@@ -113,18 +113,26 @@ function poseMatrix([x,y,z,w]){
 }
 // Fit the projected instrument using thin bounding boxes along the neck.
 // This keeps the normal front view at full size while allowing end-over-end turns.
-function framingFor(m,corners){
-  let extent=0;
+function framingFor(m,corners,bounds){
+  let left=Infinity,right=-Infinity,top=Infinity,bottom=-Infinity;
   for(let i=0;i<corners.length;i+=3){
     const x=corners[i],y=corners[i+1],z=corners[i+2];
     const depth=1-.43*(m[2]*x+m[5]*y+m[8]*z);
     const u=1.76*(m[0]*x+m[3]*y+m[6]*z);
     const v=2.816*(m[1]*x+m[4]*y+m[7]*z+.052);
-    extent=Math.max(extent,Math.abs(u)/depth,Math.abs(v)/depth);
+    const px=u/depth,py=-v/depth;
+    left=Math.min(left,px);right=Math.max(right,px);
+    top=Math.min(top,py);bottom=Math.max(bottom,py);
   }
   // Ease into the fit instead of abruptly changing zoom at the viewport edge.
-  const excess=Math.max(0,extent-.935);
-  return .95/(.95+excess*excess/(excess+.015));
+  const excess=Math.max(0,-left,right,-top,bottom)-.935;
+  const framing=excess>0?.95/(.95+excess*excess/(excess+.015)):1;
+  // Project the same neck and body slices as the shader, in canvas half-units.
+  if(bounds){
+    bounds.left=left*framing;bounds.right=right*framing;
+    bounds.top=top*framing;bounds.bottom=bottom*framing;
+  }
+  return framing;
 }
 async function openModel(canvas,source) {
   const gl=canvas.getContext('webgl',{antialias:true,alpha:true,premultipliedAlpha:true});
@@ -214,11 +222,11 @@ async function openModel(canvas,source) {
   }
   resize();
   new ResizeObserver(resize).observe(canvas);
-  return pose=>{
+  return (pose,bounds)=>{
     gl.clear(gl.COLOR_BUFFER_BIT|gl.DEPTH_BUFFER_BIT);
     const matrix=poseMatrix(pose);
     gl.uniformMatrix3fv(uniforms.rotation,false,matrix);
-    gl.uniform1f(uniforms.framing,framingFor(matrix,corners));
+    gl.uniform1f(uniforms.framing,framingFor(matrix,corners,bounds));
     for(const item of list){
       gl.uniform3fv(uniforms.offset,item.translation);
       const paint=item.material.baseColorFactor;
@@ -395,7 +403,7 @@ function connectFinish(page,read,restore){
 // spin.js
 'use strict';
 // Pointer travel maps to angles, so the same flick feels alike on a phone and a monitor.
-function attachSpin(target, width, turn) {
+function attachSpin(target, width, turn, onFlick) {
   const reducedMotion=matchMedia('(prefers-reduced-motion: reduce)');
   let held=null, moved=false, frame=0;
   const stop=()=>{
@@ -425,14 +433,18 @@ function attachSpin(target, width, turn) {
     if(!e.isPrimary||e.button!==0||held)return;
     stop();moved=false;
     target.setPointerCapture(e.pointerId);
-    held={id:e.pointerId,x:e.clientX,y:e.clientY,t:e.timeStamp,vx:0,vy:0,unit:Math.PI/Math.max(1,width())};
+    held={id:e.pointerId,x:e.clientX,y:e.clientY,startX:e.clientX,startY:e.clientY,
+      t:e.timeStamp,vx:0,vy:0,unit:Math.PI/Math.max(1,width())};
   });
   function move(e){
     if(!held||e.pointerId!==held.id)return;
     const dx=e.clientX-held.x,dy=e.clientY-held.y;
     if((!dx&&!dy)||(!moved&&Math.hypot(dx,dy)<5))return;
     const ax=dx*2*held.unit,ay=dy*2*held.unit;
-    const dt=Math.max(.004,(e.timeStamp-held.t)/1000);
+    // On a re-throw the time spent holding still is not travel time.
+    // Only bound the first motion sample, never the pause at release.
+    const elapsed=Math.max(.004,(e.timeStamp-held.t)/1000);
+    const dt=onFlick&&!moved?Math.min(.08,elapsed):elapsed;
     const weight=moved?1-Math.exp(-dt/.032):1;
     held.vx+=(ax/dt-held.vx)*weight;
     held.vy+=(ay/dt-held.vy)*weight;
@@ -451,6 +463,11 @@ function attachSpin(target, width, turn) {
     const pause=Math.max(0,e.timeStamp-release.t-20);
     const scale=Math.max(0,1-pause/90);
     glide(release.vx*scale,release.vy*scale);
+    if(onFlick&&!reducedMotion.matches){
+      const pixels=scale/(2*release.unit);
+      const distance=Math.hypot(release.x-release.startX,release.y-release.startY);
+      onFlick(release.vx*pixels,release.vy*pixels,distance);
+    }
   });
   function cancel(e){
     if(held&&held.id===e.pointerId)held=null;
@@ -464,7 +481,7 @@ function attachSpin(target, width, turn) {
   window.addEventListener('blur',abort);
   document.addEventListener('visibilitychange',abort);
   reducedMotion.addEventListener?.('change',stop);
-  return {stop,get dragging(){return !!held&&moved},get moving(){return !!frame}};
+  return {stop,get held(){return !!held},get dragging(){return !!held&&moved},get moving(){return !!frame}};
 }
 
 // Compose unit quaternions about screen axes. Even after flipping the guitar
