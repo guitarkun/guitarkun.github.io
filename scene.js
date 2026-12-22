@@ -182,10 +182,23 @@ async function watchTilt(){
     update();
   }catch{ /* No reliable permission status. Stay in touch and idle mode. */ }
 }
+// Keep the existing gaze and bob underneath the manual rotation. Once a flick
+// settles, the home mascot can face visitors again, even if it stopped backwards.
+let orbit=null;
+const spin=attachSpin(play,()=>stage.clientWidth,(dx,dy)=>{
+  if(!draw)return;
+  if(!orbit)orbit={yaw:currentYaw,pitch:currentPitch,roll:currentRoll};
+  orbit.yaw=(orbit.yaw+dx)%(Math.PI*2);
+  orbit.pitch=Math.max(-.23,Math.min(.23,orbit.pitch+dy));
+  orbit.roll=Math.PI/18+(orbit.roll-Math.PI/18)*Math.exp(-Math.hypot(dx,dy)*4);
+  orbit.until=time+1.65;
+});
+let currentYaw=.13,currentPitch=-.11,currentRoll=Math.PI/18;
 function follow(e){
+  if(spin.dragging)return;
   if(!e.isPrimary||e.target?.closest?.('#tone-panel,#brand,#sound'))return;
   // Turn toward the front as the pointer approaches the dressing room.
-  if(e.target?.closest?.('.model-link')){center();return}
+  if(e.target?.closest?.('.model-link')){center();if(orbit){spin.stop();orbit.until=0}return}
   if(e.pointerType==='mouse'){
     mobile=false;pointer=null;
   }else{
@@ -224,7 +237,7 @@ window.addEventListener('blur',recenter);
 document.addEventListener('visibilitychange',recenter);
 window.screen?.orientation?.addEventListener?.('change',recenter);
 watchTilt();
-play.addEventListener('click',()=>{hit=time;pluck([52,59,64,66,68,71,68,64][note++%8])});
+play.addEventListener('click',()=>{if(orbit)orbit.until=0;hit=time;pluck([52,59,64,66,68,71,68,64][note++%8])});
 document.querySelectorAll('nav a').forEach((link,i)=>{
   link.addEventListener('pointerenter',e=>{if(e.pointerType==='mouse')pluck([52,59,64,68][i])});
   link.addEventListener('focus',()=>{if(link.matches(':focus-visible')){tx=(i-1.5)*.47;ty=-.84}});
@@ -250,7 +263,18 @@ function frame(now){
   shade.style.transform='translate(-50%,-50%) scale('+(1-lift*1.62-Math.abs(x)*.08)+')';
   shade.style.opacity=String(.9-lift*4);
   if(draw){
-    draw(yaw,pitch,roll);
+    if(orbit&&!spin.dragging&&!spin.moving&&time>=orbit.until){
+      const delta=Math.atan2(Math.sin(yaw-orbit.yaw),Math.cos(yaw-orbit.yaw));
+      const ease=calm?1:1-Math.exp(-dt*5);
+      orbit.yaw+=delta*ease;
+      orbit.pitch+=(pitch-orbit.pitch)*ease;
+      orbit.roll+=(roll-orbit.roll)*ease;
+      if(Math.abs(delta)<.003&&Math.abs(orbit.pitch-pitch)<.003&&Math.abs(orbit.roll-roll)<.003)orbit=null;
+    }
+    currentYaw=orbit?.yaw??yaw;
+    currentPitch=orbit?.pitch??pitch;
+    currentRoll=orbit?.roll??roll;
+    draw(currentYaw,currentPitch,currentRoll);
     still.hidden=true;
   }else {
     still.hidden=false;

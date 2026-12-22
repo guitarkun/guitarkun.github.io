@@ -8,33 +8,23 @@
  const woodButtons=[...document.querySelectorAll('input[name=wood]')];
  const white='#f8fafd',originalWood='maple',originalFile='Guitarkun_v02.glb';
  let color=white,wood=originalWood,finish,source,draw,blobURL,pending;
- let yaw=.13,pitch=-.11,pointer=null;
+ let yaw=.13,pitch=-.11;
  const normalNote=note.textContent;
  const label=get('#download-label'),original=get('#original'),defaultLabel=label.textContent;
- const dragText=en?'Drag to rotate':'ドラッグで回転';
- function front(){yaw=.13;pitch=-.11;render()}
+ const notice=get('.hint');
+ function front(){spin.stop();yaw=.13;pitch=-.11;render()}
  function render(){if(draw)draw(yaw,pitch,Math.PI/18)}
  function rotate(dx,dy){
    yaw=(yaw+dx)%(2*Math.PI);
    pitch=Math.max(-.23,Math.min(.23,pitch+dy));
    render();
  }
- canvas.addEventListener('pointerdown',e=>{
-   if(!e.isPrimary||e.button!==0)return;
-   pointer=e;canvas.setPointerCapture(e.pointerId);
- });
- canvas.addEventListener('pointermove',e=>{
-   if(!pointer||e.pointerId!==pointer.pointerId)return;
-   const unit=Math.PI/canvas.clientWidth;
-   rotate((e.clientX-pointer.clientX)*unit*2,(e.clientY-pointer.clientY)*unit);
-   pointer=e;
- });
- canvas.addEventListener('lostpointercapture',()=>{pointer=null});
+ const spin=attachSpin(canvas,()=>canvas.clientWidth,rotate);
  canvas.addEventListener('dblclick',front);
  canvas.addEventListener('keydown',e=>{
    const arrows={ArrowLeft:[-.18,0],ArrowRight:[.18,0],ArrowUp:[0,-.12],ArrowDown:[0,.12]};
    if(e.key==='Home')front();
-   else if(arrows[e.key])rotate(...arrows[e.key]);
+   else if(arrows[e.key]){spin.stop();rotate(...arrows[e.key])}
    else return;
    e.preventDefault();
  });
@@ -95,15 +85,15 @@
    try{
      draw=await openModel(canvas,source);
      render();get('#fallback').hidden=true;
-     hint.textContent=dragText;
+     notice.hidden=true;
    }catch{
      draw=null;get('#fallback').hidden=false;
-     hint.textContent=en?'3D unavailable · original shown':'3D表示に非対応のため通常版を表示中';
+     notice.hidden=false;hint.textContent=en?'3D unavailable · original shown':'3D表示に非対応のため通常版を表示中';
    }
  }
  canvas.addEventListener('webglcontextlost',e=>{
    e.preventDefault();draw=null;get('#fallback').hidden=false;
-   hint.textContent=en?'Restoring preview…':'プレビューを復元中…';
+   notice.hidden=false;hint.textContent=en?'Restoring preview…':'プレビューを復元中…';
  });
  canvas.addEventListener('webglcontextrestored',preview);
  new ResizeObserver(()=>requestAnimationFrame(render)).observe(canvas);
@@ -115,7 +105,7 @@
      get('#colors').disabled=get('#woods').disabled=reset.disabled=false;
      await preview();
    }catch{
-     hint.textContent=en?'Preview unavailable':'プレビューを読み込めません';
+     notice.hidden=false;hint.textContent=en?'Preview unavailable':'プレビューを読み込めません';
      note.textContent=en?'Reload the page to customize. You can still download the original.':'着せ替えには再読み込みが必要です。通常版をダウンロードできます。';
      link.href=originalFile;link.download=originalFile;link.removeAttribute('aria-disabled');
    }

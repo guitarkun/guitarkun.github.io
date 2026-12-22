@@ -141,3 +141,6 @@ nav span,.visually-hidden {position:absolute;width:1px;height:1px;overflow:hidde
 .model-link:hover{text-decoration:underline;text-underline-offset:4px}
 @media(max-width:760px),(max-aspect-ratio:4/5){.model-link{font-size:.8rem;left:5%;gap:.3rem}}
 @media(max-height:480px) and (orientation:landscape){.model-link{top:1%}}
+
+#play{cursor:grab;border-radius:12%;inset:19% 4% 13%}
+#play:active{cursor:grabbing}

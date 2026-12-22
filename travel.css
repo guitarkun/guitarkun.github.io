@@ -4,7 +4,6 @@
   #stage, .preview {view-transition-name:guitar}
   main:has(#stage) h1, header .logo {view-transition-name:wordmark}
   .panel {view-transition-name:palette}
-  .hint {view-transition-name:drag-hint}
   ::view-transition-group(root) {animation-duration:580ms}
   ::view-transition-group(guitar), ::view-transition-group(wordmark) {
     animation-duration:760ms;
@@ -16,14 +15,11 @@
     width:100%;height:100%;animation-duration:260ms;animation-delay:70ms;animation-fill-mode:both
   }
   .entering .panel {animation:palette-in 530ms cubic-bezier(.2,.75,.15,1) 180ms both}
-  .entering .hint {animation:hint-in 240ms ease 510ms both}
   ::view-transition-new(palette) {
     animation:palette-in 530ms cubic-bezier(.2,.75,.15,1) 180ms both
   }
-  ::view-transition-new(drag-hint) {animation:hint-in 240ms ease 510ms both}
-  ::view-transition-old(palette), ::view-transition-old(drag-hint) {animation-duration:190ms}
+  ::view-transition-old(palette) {animation-duration:190ms}
   @keyframes palette-in {from {opacity:0;transform:translateX(56px)}}
-  @keyframes hint-in {from {opacity:0}}
   @media (max-width:850px), (max-aspect-ratio:9/10) {
     @keyframes palette-in {from {opacity:0;transform:translateY(38px)}}
   }
