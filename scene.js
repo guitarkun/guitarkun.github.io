@@ -6,9 +6,59 @@ const reduced=matchMedia('(prefers-reduced-motion: reduce)'),tall=matchMedia('(m
 let draw=null,tx=0,ty=0,x=0,y=0,time=0,prev=0,hit=-10;
 let note=0;
 
-// One turn of the model is one turn of the speaker. The time-varying
-// propagation delay creates a Doppler shift without retuning the samples.
+// Use the signed arc of the same gesture for both the 3D pose and the
+// speaker, including vertical and diagonal flicks and their inertial tail.
 function attachRotary(ctx,input,output){
+  let axisX=0,axisY=0,angle=0,engine;
+  input.channelCount=2;
+  input.channelCountMode='explicit';
+  function move(dx,dy){
+    const arc=Math.hypot(dx,dy);
+    if(!arc)return;
+    const along=axisX*dx+axisY*dy;
+    const basis=Math.abs(along)>.3*arc?along:(Math.abs(dx)>=Math.abs(dy)?dx:dy);
+    const signed=basis<0?-arc:arc;
+    axisX=dx/signed;axisY=dy/signed;
+    angle+=signed;
+  }
+  function update(){
+    if(!angle||!engine)return;
+    engine.turn(angle);
+    angle=0;
+  }
+  function reset(){
+    axisX=axisY=angle=0;
+    engine?.reset();
+  }
+  async function install(){
+    if(ctx.audioWorklet&&typeof AudioWorkletNode==='function'){
+      let node;
+      try{
+        await ctx.audioWorklet.addModule('rotary.js?v=dual1');
+        node=new AudioWorkletNode(ctx,'guitarkun-cabinet',{
+          numberOfInputs:1,numberOfOutputs:1,outputChannelCount:[2],
+          channelCount:2,channelCountMode:'explicit'
+        });
+        node.onprocessorerror=()=>{
+          node.onprocessorerror=null;
+          input.disconnect(node);node.disconnect();
+          engine=basicRotary(ctx,input,output);
+        };
+        input.connect(node).connect(output);
+        engine={turn:delta=>node.port.postMessage(delta),reset:()=>node.port.postMessage('reset')};
+        return;
+      }catch(err){
+        if(node){input.disconnect();node.disconnect()}
+        console.warn('Using the basic rotary effect',err);
+      }
+    }
+    engine=basicRotary(ctx,input,output);
+  }
+  return {move,update,reset,ready:install()};
+}
+
+// Preserve sound and motion on browsers without AudioWorklet support.
+function basicRotary(ctx,input,output){
   const path=ctx.createDelay(.01),tone=ctx.createBiquadFilter();
   const level=ctx.createGain(),position=ctx.createStereoPanner();
   const center=Math.round(ctx.sampleRate*.0012)/ctx.sampleRate;
@@ -16,25 +66,12 @@ function attachRotary(ctx,input,output){
   tone.type='highshelf';
   tone.frequency.value=1450;
   tone.gain.value=0;
-  // Keep mono NAM output at its original level when centered.
-  input.channelCount=2;
-  input.channelCountMode='explicit';
   input.connect(path).connect(tone).connect(level).connect(position).connect(output);
 
-  let phase=0,axisX=0,axisY=0,last=-Infinity,travel=0,rate=0;
-  function move(dx,dy){
-    const arc=Math.hypot(dx,dy);
-    if(!arc)return;
-    // Choose a consistent sign for oblique turns, including a reversal.
-    const along=axisX*dx+axisY*dy;
-    const basis=Math.abs(along)>.3*arc?along:(Math.abs(dx)>=Math.abs(dy)?dx:dy);
-    const signed=basis<0?-arc:arc;
-    axisX=dx/signed;axisY=dy/signed;
-    phase=(phase+signed)%(Math.PI*2);
-    travel+=arc;
-  }
-  function update(){
-    if(!travel)return;
+  let phase=0,last=-Infinity,travel=0,rate=0;
+  function turn(delta){
+    phase=(phase+delta)%(Math.PI*2);
+    travel+=Math.abs(delta);
     const now=ctx.currentTime;
     if(now===last)return;
     const elapsed=now-last;
@@ -56,13 +93,13 @@ function attachRotary(ctx,input,output){
     steer(level.gain,1-.14*(depth-front),1);
   }
   function reset(){
-    travel=phase=axisX=axisY=rate=0;last=-Infinity;
+    travel=phase=rate=0;last=-Infinity;
     for(const [param,value] of [[position.pan,0],[path.delayTime,center],[tone.gain,0],[level.gain,1]]){
       param.cancelScheduledValues(ctx.currentTime);
       param.setTargetAtTime(value,ctx.currentTime,.012);
     }
   }
-  return {move,update,reset};
+  return {turn,reset};
 }
 
 // Adapted from Fret Atlas, Strat neck + middle. EGFxSet © 2022 Hegel Pedroza,
@@ -171,7 +208,7 @@ const pluck=(()=>{
     if(!ctx)connect();
     const resumed=ctx.resume();
     if(!ready)ready=prepare().catch(err=>{ready=null;throw err});
-    await Promise.all([resumed,ready,ToneRig.ready()]);
+    await Promise.all([resumed,ready,ToneRig.ready(),rotary.ready]);
     if(token!==generation||!active)return false;
     master.gain.setTargetAtTime(.84,ctx.currentTime,.005);
     live=true;
