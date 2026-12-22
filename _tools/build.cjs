@@ -1,6 +1,6 @@
 // Run node _tools/build.cjs from the site root after editing JS / CSS.
 // Keep the first paint independent of stylesheets and make the two pages
-// share their 3D runtime. Dynamic audio files and the focus worker stay separate.
+// share their 3D runtime. See bake-focus.cjs for static backgrounds.
 const fs=require('node:fs');
 const read=path=>fs.readFileSync(path,'utf8');
 const write=(path,text)=>fs.writeFileSync(path,text);

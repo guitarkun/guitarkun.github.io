@@ -8,7 +8,6 @@
 <script defer src="viewer-v2.js" fetchpriority="high"></script>
 <script defer src="home-v2.js" fetchpriority="high"></script>
 <link rel="preload" href="v02-delta.bin" as="fetch" crossorigin fetchpriority="high">
-<script defer src="focus.js?v=flow1"></script>
 <title>Guitarkun the Guitar Fairy | Official Site</title>
 <link rel="alternate" hreflang="ja" href="https://guitarkun.github.io/">
 <link rel="alternate" hreflang="en" href="https://guitarkun.github.io/en.html">
@@ -273,8 +272,10 @@ nav span,.visually-hidden {position:absolute;width:1px;height:1px;overflow:hidde
 </svg>
 <main>
   <picture aria-hidden="true">
-    <source media="(max-aspect-ratio: 11/10)" srcset="shibuya-tall.webp">
-    <img class="sky" src="shibuya.webp" alt="" fetchpriority="high" draggable="false">
+    <source media="(max-aspect-ratio: 11/10)" type="image/avif" srcset="shibuya-tall-focus.avif">
+    <source media="(max-aspect-ratio: 11/10)" type="image/webp" srcset="shibuya-tall-focus.webp">
+    <source type="image/avif" srcset="shibuya-focus.avif">
+    <img class="sky" src="shibuya-focus.webp" alt="" fetchpriority="high" draggable="false">
   </picture>
   <svg width="0" height="0" class="defs" aria-hidden="true"><defs>
     <filter id="whiteInk" color-interpolation-filters="sRGB"><feColorMatrix type="matrix" values="0 0 0 0 1 0 0 0 0 1 0 0 0 0 1 -0.4 -0.4 -0.4 0 1.14"/></filter>
