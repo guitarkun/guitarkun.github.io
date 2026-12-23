@@ -278,7 +278,8 @@ const stage=document.querySelector('#stage'),shade=document.querySelector('#shad
 const play=document.querySelector('#play'),sound=document.querySelector('#sound');
 const reduced=matchMedia('(prefers-reduced-motion: reduce)'),tall=matchMedia('(max-aspect-ratio:4/5)');
 let draw=null,tx=0,ty=0,x=0,y=0,time=0,prev=0,hit=-10;
-const pick=document.querySelector('#pick'),cut=document.querySelector('#cut');
+const pick=document.querySelector('#pick'),cut=document.querySelector('#cut'),single=document.querySelector('#single');
+const instruments=new Map([[cut,'cut'],[pick,'strum'],[single,'single']]);
 
 // Use the signed arc of the same gesture for both the 3D pose and the
 // speaker, including vertical and diagonal flicks and their inertial tail.
@@ -591,21 +592,35 @@ const pluck=(()=>{
     source.onended=()=>{source.disconnect();gain.disconnect()};
     source.start(at);
   }
-  function strum(at,muted){
+  // Walk the actual voicing from the middle strings up and back down.
+  const pickingOrder=[1,2,3,2,1,0];
+  function perform(at,action){
     const start=groove(at);
     const dt=at-lastStroke;
-    up=dt<.34&&!up;
     lastStroke=at;
-    // A slightly anticipated downbeat should already use its destination
-    // chord. Keep the last 16th at 120 BPM on the current chord.
+    // Use the same 100 ms anticipation for all three articulations.
     const lead=.100;
-    const chord=bars[Math.max(0,Math.floor((at-start+lead)/bar+1e-7))%bars.length];
-    const count=up?3:4;
-    const spacing=muted?(up?.006:.007):up?.007:dt<.18?.007:.010;
-    // All strings of an uninterrupted strum release together two beats after contact.
-    // Lift the fretting hand just before the next pick attack.
+    const measure=Math.max(0,Math.floor((at-start+lead)/bar+1e-7));
+    const chord=bars[measure%bars.length];
     for(const v of voices.values())damp(v,at-.004);
     voices.clear();
+    if(action==='single'){
+      if(session.noteBar!==measure){
+        session.noteBar=measure;
+        session.noteIndex=0;
+      }
+      const i=pickingOrder[session.noteIndex++%pickingOrder.length];
+      playNote(chord[i],at,.51,3-i,beat);
+      up=false;
+      session.lastSingle=true;
+      hit=time;
+      return;
+    }
+    const muted=action==='cut';
+    up=!session.lastSingle&&dt<.34&&!up;
+    session.lastSingle=false;
+    const count=up?3:4;
+    const spacing=muted?(up?.006:.007):up?.007:dt<.18?.007:.010;
     if(muted)rake(at,up);
     for(let i=0;i<count;i++){
       const wire=up?i:3-i;
@@ -823,7 +838,7 @@ const pluck=(()=>{
   }
   document.addEventListener('visibilitychange',()=>{if(document.hidden)leave()});
   window.addEventListener('pagehide',leave);
-  const trigger=async(muted=false)=>{
+  const trigger=async(action)=>{
     if(!active||document.hidden||pendingTap===generation)return;
     const token=generation;
     pendingTap=token;
@@ -833,7 +848,7 @@ const pluck=(()=>{
       }
       if(token!==generation||!active)return;
       if(ctx.currentTime<primedAt&&lastStroke>=primedAt)return;
-      strum(Math.max(primedAt,ctx.currentTime+.006),muted);
+      perform(Math.max(primedAt,ctx.currentTime+.006),action);
     }catch(err){fail(token,err)}
     finally{if(pendingTap===token)pendingTap=undefined}
   };
@@ -1203,7 +1218,7 @@ window.addEventListener('blur',recenter);
 document.addEventListener('visibilitychange',recenter);
 window.screen?.orientation?.addEventListener?.('change',recenter);
 watchTilt();
-function stroke(muted=false){if(orbit)orbit.until=0;hit=time;pluck(muted)}
+function stroke(button=pick){if(orbit)orbit.until=0;hit=time;pluck(instruments.get(button))}
 // A press on the model may turn into a drag, so only confirm that one on click.
 // Use the pose at contact, before the guitar has turned toward the pointer.
 let struck=false;
@@ -1223,8 +1238,8 @@ play.addEventListener('pointerdown',e=>{
   }else struck=!!draw;
 });
 play.addEventListener('click',e=>{if(!e.detail||struck)stroke();struck=false});
-for(const button of [cut,pick]){
-  const strike=()=>stroke(button===cut);
+for(const button of instruments.keys()){
+  const strike=()=>stroke(button);
   button.addEventListener('pointerdown',e=>{if(e.button===0)strike()});
   // Enter/Space and assistive clicks have no preceding pointer strike.
   button.addEventListener('click',e=>{if(e.detail===0)strike()});
@@ -1232,12 +1247,14 @@ for(const button of [cut,pick]){
 function strokeKey(e){
   if(e.code==='KeyC')return cut;
   if(e.code==='KeyV')return pick;
+  if(e.code==='KeyF')return single;
   if(e.key==='c'||e.key==='C')return cut;
   if(e.key==='v'||e.key==='V')return pick;
+  if(e.key==='f'||e.key==='F')return single;
 }
 window.addEventListener('keyup',e=>strokeKey(e)?.classList?.remove('pressed'));
 window.addEventListener('blur',()=>{
-  for(const button of [cut,pick])button.classList?.remove('pressed');
+  for(const button of instruments.keys())button.classList?.remove('pressed');
 });
 window.addEventListener('keydown',e=>{
   if(e.defaultPrevented||e.repeat||e.isComposing||e.ctrlKey||e.metaKey||e.altKey)return;
@@ -1245,7 +1262,7 @@ window.addEventListener('keydown',e=>{
   if(!button||e.target?.isContentEditable||e.target?.closest?.('input,textarea,select,[role="textbox"]'))return;
   e.preventDefault();
   button.classList?.add('pressed');
-  stroke(button===cut);
+  stroke(button);
 });
 document.querySelectorAll('nav a').forEach((link,i)=>{
   link.addEventListener('focus',()=>{if(link.matches(':focus-visible')){tx=(i-1.5)*.47;ty=-.84}});

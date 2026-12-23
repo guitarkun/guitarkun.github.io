@@ -6,7 +6,7 @@
 <link rel="preload" as="image" href="still-v02.webp" fetchpriority="high">
 <link rel="preload" as="image" href="mark.webp" fetchpriority="high">
 <script defer src="viewer-v2.js?v=hit1" fetchpriority="high"></script>
-<script defer src="home-v2.js?v=beat2" fetchpriority="high"></script>
+<script defer src="home-v2.js?v=trio1" fetchpriority="high"></script>
 <link rel="preload" href="v02-delta.bin" as="fetch" crossorigin fetchpriority="high">
 <title>Guitarkun the Guitar Fairy | Official Site</title>
 <link rel="alternate" hreflang="ja" href="https://guitarkun.github.io/">
@@ -243,55 +243,70 @@ nav span,.visually-hidden {position:absolute;width:1px;height:1px;overflow:hidde
 }
 @media(forced-colors:active){#play:focus-visible{outline:2px solid Highlight}}
 
-/* Match the keyboard's C/V order. Keep the whole pair out of the gaze area. */
+/* The clear area between the three picks stays available to the scene. */
 #picks {
- position:absolute;z-index:3;display:flex;gap:clamp(6px,1vw,16px);
- right:max(4.5%,calc(env(safe-area-inset-right) + 10px));
- bottom:calc(max(8%,env(safe-area-inset-bottom)) + 48px + clamp(12px,3vh,32px));
- --pick-size:clamp(64px,17vw,80px);
+ --diameter:clamp(68px, min(20vw,10.5vh), 104px);
+ position:absolute;z-index:3;pointer-events:none;
+ right:max(4%,calc(env(safe-area-inset-right) + 12px));
+ bottom:calc(max(8%,env(safe-area-inset-bottom)) + 60px);
+ width:calc(2.38 * var(--diameter));height:calc(1.72 * var(--diameter));
 }
 #picks button {
- display:grid;place-items:center;position:relative;width:var(--pick-size);
- aspect-ratio:1;touch-action:none;-webkit-touch-callout:none;
+ --size:calc(.69 * var(--diameter));
+ position:absolute;display:grid;place-items:center;
+ width:var(--size);height:var(--size);border-radius:50%;
+ color:white;pointer-events:auto;touch-action:none;-webkit-touch-callout:none;
+ background:rgba(14,24,47,.32);
+ box-shadow:inset 0 0 0 1px #ffffff36,inset 0 0 12px #20305628,0 2px 6px #06162d1a;
 }
+#picks #pick {
+ --size:var(--diameter);left:calc(.78 * var(--diameter));bottom:calc(.29 * var(--diameter));
+ background:rgba(17,32,57,.38);
+ box-shadow:inset 0 0 0 1.5px #ffffff8c,0 2px 9px #10173735;
+}
+#pick::before {
+ content:"";position:absolute;inset:5%;border-radius:50%;
+ border:1px solid #ffffff38;border-top-color:#fff9;border-bottom-color:#fff9;
+ transform:rotate(32deg);pointer-events:none;
+}
+#cut {bottom:0;left:0}
+#single {right:0;top:0}
 #picks svg {
- width:81%;pointer-events:none;transform:rotate(15deg);
- filter:drop-shadow(0 2px 6px #10123780);
+ display:block;width:68%;height:auto;pointer-events:none;transform:rotate(13deg);
+ filter:drop-shadow(0 2px 3px #11183166);
 }
+#picks #pick svg {width:72%}
+#picks #cut svg {width:61%}
+#picks #single svg {transform:rotate(8deg)}
 #picks kbd {
- position:absolute;bottom:1%;right:0;pointer-events:none;
- border:2px solid currentColor;border-bottom-width:4px;border-radius:8px;
- min-width:1.8em;text-align:center;background:#1c254cc4;
- font:700 calc(var(--pick-size)*.193)/1.5 Arial,sans-serif;
- box-shadow:0 2px 5px #10123733;
+ position:absolute;right:-3%;bottom:0;pointer-events:none;
+ min-width:1.67em;text-align:center;color:#fff;
+ background:#202b49ed;border:1.5px solid #ffffffe0;border-bottom-width:3px;border-radius:.36em;
+ font:700 clamp(12px,calc(var(--size)*.18),21px)/1.4 Arial,sans-serif;
+ box-shadow:0 2px 5px #10123742;
 }
-/* Smaller secondary pick, same hit area and pressed animation. */
-#cut svg {width:40.5%}
-#cut kbd {right:22%;bottom:22%;font-size:max(.75rem,calc(var(--pick-size)*.1));border-width:1px 1px 2px;border-radius:4px}
+#picks button:focus-visible {border-radius:50%;outline-offset:3px}
 @media (pointer:coarse){#picks kbd{display:none}}
-#picks button:is(:active,.pressed) svg {transform:rotate(6deg) scale(.86)}
-#picks button:is(:active,.pressed) kbd {background:white;color:#263451;border-color:white;transform:translateY(2px)}
-@media (pointer:fine){#picks {--pick-size:clamp(78px,12vw,114px)}}
-@media (min-width:540px) and (orientation:landscape) {
- #picks {bottom:max(5%,calc(env(safe-area-inset-bottom) + 6px));--pick-size:clamp(60px,9vw,76px)}
+@media (hover:hover){#picks button:hover{background-color:#1a2f55a6;box-shadow:inset 0 0 0 1.5px #ffffffb0,0 2px 8px #10173742}}
+#picks button:is(:active,.pressed) {background-color:#e7f5ff5c;box-shadow:inset 0 0 0 2px white,0 0 14px #def0ff75}
+#picks button:is(:active,.pressed) kbd {background:white;color:#263451;border-color:white}
+@media (prefers-reduced-motion:no-preference){
+ #picks button {transition:transform .17s cubic-bezier(.2,1.5,.45,1),background-color .16s,box-shadow .16s}
+ #picks button:is(:active,.pressed){transform:scale(.92);transition-duration:25ms}
 }
-@media (pointer:fine) and (min-width:540px) and (orientation:landscape) {
- #picks {--pick-size:clamp(72px,11vw,114px)}
+@media (orientation:landscape){
+ #picks {--diameter:clamp(64px,min(10.8vw,20vh),120px);bottom:max(4.5%,calc(env(safe-area-inset-bottom) + 10px))}
 }
-@media (min-width:540px) and (max-width:1000px) and (orientation:landscape) {
- nav {left:calc(60% - 124px);gap:clamp(14px,4vw,32px)}
+@media (min-width:540px) and (max-width:1050px) and (orientation:landscape){
+ nav {left:41%;gap:clamp(12px,3.4vw,32px)}
 }
-@media (max-width:539px) and (orientation:landscape) {
- nav {left:32.5%;gap:1vw}
+@media (max-width:620px) and (orientation:landscape){
+ nav {left:32%;gap:1.5vw}
  nav a {width:44px}
- #picks {--pick-size:clamp(48px,12vw,64px);bottom:3%;right:3%}
+ #picks {right:max(2.5%,env(safe-area-inset-right))}
 }
-@media (prefers-reduced-motion:no-preference) {
- #picks svg {transition:transform .16s cubic-bezier(.2,1.6,.45,1)}
- #picks button:is(:active,.pressed) svg {transition-duration:25ms}
-}
-@media (prefers-reduced-motion:reduce) {
- #picks button:is(:active,.pressed) svg {transform:rotate(15deg);opacity:.7}
+@media (max-width:420px) and (orientation:landscape){
+ nav {width:96px;left:21%;display:grid;grid-template-columns:1fr 1fr;gap:0}
 }
 #audio-load {
  position:absolute;right:3.3%;top:calc(max(3.4%,env(safe-area-inset-top)) + 46px);
@@ -378,7 +393,7 @@ nav span,.visually-hidden {position:absolute;width:1px;height:1px;overflow:hidde
     </span>
     <progress max="4" value="0" aria-label="Loading audio"></progress>
   </div>
-  <div id="picks">
+  <div id="picks" role="group" aria-label="Play guitar">
     <button id="cut" type="button" aria-label="Muted strum" aria-keyshortcuts="C" title="Press C for a muted strum">
       <svg viewBox="0 0 64 68" fill="currentColor" fill-rule="evenodd" aria-hidden="true">
         <path d="M32 3C15 3 4 9 4 21c0 12 10 28 21 40 4.5 5 9.5 5 14 0C50 49 60 33 60 21 60 9 49 3 32 3Z
@@ -392,6 +407,12 @@ nav span,.visually-hidden {position:absolute;width:1px;height:1px;overflow:hidde
          M16 24a2.1 2.1 0 0 1 4.2 0C20.2 33 28 34 30 26a2.1 2.1 0 0 1 4 0c2 8 9.8 7 9.8-2a2.1 2.1 0 0 1 4.2 0c0 12-10.3 16-16 8-5.7 8-16 4-16-8Z"/>
       </svg>
       <kbd aria-hidden="true">V</kbd>
+    </button>
+    <button id="single" type="button" aria-label="Pick a single chord tone" aria-keyshortcuts="F" title="Press F to pick one chord tone">
+      <svg viewBox="0 0 64 68" fill="currentColor" aria-hidden="true">
+        <path d="M31 8c0-2 3-3 4-1 2 5 5 8 11 12 8 6 10 15 5 24-.7 1.5-3 .8-2.8-.7 1-8-4-13-11.2-16.3v22c0 8-8 13-16 13-6 0-11-3.5-11-9 0-8 11-14 21-11Z"/>
+      </svg>
+      <kbd aria-hidden="true">F</kbd>
     </button>
   </div>
   <div id="shade"></div>
