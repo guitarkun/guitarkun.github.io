@@ -229,14 +229,14 @@ const pluck=(()=>{
   window.addEventListener('load',()=>{if(active)preloadImpact()},{once:true});
   // 8 bars at 125 BPM, half-time backbeat. Chords advance even through rests.
   // Four sounding strings per voicing, ordered from low to high.
-  // x8688x, 6x654x, 3x333x, x3232x, x6878x
+  // x8688x, 6x654x, 3x333x, x3232x, x6878x, x7868x
   const fm9=[53,56,63,67],abBb=[46,56,60,63],gm7=[43,53,58,62];
-  const c7b9=[48,52,58,61],ebMaj7=[51,58,62,67];
-  const bars=[fm9,abBb,gm7,c7b9,fm9,abBb,ebMaj7,c7b9];
+  const c7b9=[48,52,58,61],ebMaj7=[51,58,62,67],eDim7=[52,58,61,67];
+  const bars=[fm9,abBb,gm7,c7b9,fm9,abBb,ebMaj7,eDim7];
   const bar=4*60/125,period=bar*bars.length;
   let bandData,decodedBand,bandBus,session,lastStroke=-Infinity,up=false;
   function preloadBand(){
-    return bandData??=fetch('city-8.mp3?v=swing2',{priority:'low'}).then(r=>{
+    return bandData??=fetch('city-8.mp3?v=dim3',{priority:'low'}).then(r=>{
       if(!r.ok)throw Error('Backing unavailable');
       return r.arrayBuffer();
     }).catch(()=>{bandData=null;return null});
