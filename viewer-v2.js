@@ -30,6 +30,8 @@ varying vec2 tex, localPos;
 uniform sampler2D wood;
 uniform int kind;
 uniform vec3 paint;
+uniform vec3 offset, priorPaint, priorCoat;
+uniform float spread;
 uniform sampler2D city;
 uniform vec3 coat;
 uniform float shell;
@@ -64,6 +66,20 @@ void main(){
   float key=max(dot(n,L),0.);
   float gloss=max(dot(n,halfV),0.);
   vec3 alb=paint;
+  vec3 layer=coat;
+  float bead=0.;
+  if(spread>0.){
+    // Follow the actual shell and matched hardware in guitar space.
+    vec2 d=localPos+vec2(offset.x,-offset.z)-vec2(-.302,.075);
+    float r=length(d);
+    float phase=atan(d.y,d.x+.00001);
+    float edge=min(r,.34+.09*r)+min(r,.16)*(.12*sin(phase*7.+r*19.)+.07*sin(phase*13.-r*31.));
+    edge-=smoothstep(.02,.2,-d.y)*(.052+.047*sin(103.*d.x+sin(54.*d.x)*2.));
+    float wet=smoothstep(-.004,.004,spread-edge);
+    layer=mix(priorCoat,coat,wet);
+    alb=mix(priorPaint,paint,wet);
+    bead=wet*(1.-smoothstep(.0,.011,spread-edge));
+  }
   if(kind==4) alb*=pow(texture2D(wood,tex).rgb,vec3(2.2));
   vec3 sky=vec3(.455,.501,.651)+.14*n.y;
   vec3 pink=vec3(1.,.61,.64)*max(-n.y,0.)*.25;
@@ -79,29 +95,30 @@ void main(){
     col+=.17*fres+.21*pow(gloss,68.)+.03*pow(gloss,12.);
   }
   float alpha=1.;
-  if(dot(coat,vec3(1.))>0.){
+  if(dot(layer,vec3(1.))>0.){
     vec2 p=(localPos+vec2(.264,0.))*vec2(4.2,6.);
     float edge=1.-abs(dot(n,view));
     vec3 finish=vec3(0.);
-    if(coat.x>0.){
+    if(layer.x>0.){
       float streak=1.-smoothstep(.05,.34,abs(p.x+.52*p.y+1.25*r.x+.6*r.y+.46));
       float rim=smoothstep(.05,.55,edge);
       vec3 glass=mix(vec3(.49,.91,1.),vec3(.06,.56,.86),rim);
       glass+=vec3(.67,.76,.85)*(streak+smoothstep(.38,.95,edge));
       glass+=.68*pow(gloss,26.);
-      finish+=coat.x*glass;
-      alpha=mix(1.,clamp(.78-.35*shell+rim*.54+streak*.32,.35,1.),coat.x);
+      finish+=layer.x*glass;
+      alpha=mix(1.,clamp(.78-.35*shell+rim*.54+streak*.32,.35,1.),layer.x);
     }
-    if(coat.y>0.)finish+=coat.y*chrome(n,view,p,edge);
-    if(coat.z>0.){
+    if(layer.y>0.)finish+=layer.y*chrome(n,view,p,edge);
+    if(layer.z>0.){
       float phase=16.*localPos.x+10.*localPos.y+4.3+4.4*r.x-3.8*r.y+5.*edge;
       vec3 spectrum=.5+.5*cos(vec3(phase)-vec3(0.,2.094395,4.18879));
       float sheen=pow(.5+.5*cos(phase*2.+p.y*2.1),10.);
       vec3 foil=.13+.83*spectrum*spectrum+.13*spectrum;
-      finish+=coat.z*(foil*(.64+.54*key)+.55*sheen+.28*edge+.45*pow(gloss,22.));
+      finish+=layer.z*(foil*(.64+.54*key)+.55*sheen+.28*edge+.45*pow(gloss,22.));
     }
-    col=col*(1.-dot(coat,vec3(1.)))+finish;
+    col=col*(1.-dot(layer,vec3(1.)))+finish;
   }
+  col+=vec3(.35,.38,.4)*bead;
   col=min(col,vec3(.88))+.12*(1.-exp(-max(vec3(0.),col-.88)*8.33));
   gl_FragColor=vec4(pow(max(col,vec3(0.)),vec3(.4545))*alpha,alpha);
 }`;
@@ -234,7 +251,7 @@ async function openModel(canvas,source) {
   if(!gl.getProgramParameter(program,gl.LINK_STATUS))throw Error(gl.getProgramInfoLog(program));
   gl.useProgram(program);
   const uniforms={};
-  for(const name of ['rotation','framing','offset','paint','kind','wood','coat','shell','city']) uniforms[name]=gl.getUniformLocation(program,name);
+  for(const name of ['rotation','framing','offset','paint','kind','wood','coat','shell','city','spread','priorPaint','priorCoat']) uniforms[name]=gl.getUniformLocation(program,name);
   const slots=['pos','normal','uv'].map(name=>gl.getAttribLocation(program,name));
   gl.bindTexture(gl.TEXTURE_2D,gl.createTexture());
   gl.texImage2D(gl.TEXTURE_2D,0,gl.RGBA,gl.RGBA,gl.UNSIGNED_BYTE,maple);
@@ -296,7 +313,7 @@ async function openModel(canvas,source) {
     if(node.mesh!==undefined)for(const prim of asset.meshes[node.mesh].primitives){
       const attrs=prim.attributes;
       const indexType=asset.accessors[prim.indices].componentType===5125?Uint32Array:Uint16Array;
-      surfaces.push({xyz:array(attrs.POSITION,Float32Array),idx:array(prim.indices,indexType),translation});
+      surfaces.push({shell:asset.meshes[node.mesh].name==='Body • double cutaway',xyz:array(attrs.POSITION,Float32Array),idx:array(prim.indices,indexType),translation});
       if(!buffers.has(attrs.POSITION))bound(attrs.POSITION,translation);
       const fields=[attrs.POSITION,attrs.NORMAL,attrs.TEXCOORD_0].map(id=>id===undefined?null:buffer(id));
       const mat=asset.materials[prim.material],material=mat.pbrMetallicRoughness;
@@ -318,19 +335,29 @@ async function openModel(canvas,source) {
   }
   resize();
   new ResizeObserver(resize).observe(canvas);
-  for(const item of list)item.coated=source?.coating?.surfaces.includes(item.material);
+  for(const item of list){
+    item.slot=source?.coating?.surfaces.indexOf(item.material)??-1;
+    item.coated=item.slot>=0;
+  }
   const coated=list.filter(item=>item.coated),opaque=list.filter(item=>!item.coated);
   const plain=[0,0,0];
   const render=(pose,bounds)=>{
     lastPose=pose;
     const weights=source?.coating?.weights||plain;
-    if(weights[1])reflectSky();
+    const wash=source?.coating?.wash;
+    if(weights[1]||wash?.from.weights[1])reflectSky();
     gl.clear(gl.COLOR_BUFFER_BIT|gl.DEPTH_BUFFER_BIT);
     const matrix=poseMatrix(pose);
     gl.uniformMatrix3fv(uniforms.rotation,false,matrix);
     gl.uniform1f(uniforms.framing,framingFor(matrix,corners,bounds));
     function drawItem(item){
       gl.uniform3fv(uniforms.coat,item.coated?weights:plain);
+      gl.uniform1f(uniforms.spread,item.coated&&wash?wash.radius:0);
+      if(item.coated&&wash){
+        gl.uniform3fv(uniforms.priorCoat,wash.from.weights);
+        const rgb=wash.from.colors[item.slot]||[1,1,1];
+        gl.uniform3f(uniforms.priorPaint,rgb[0],rgb[1],rgb[2]);
+      }
       gl.uniform1f(uniforms.shell,item.shell?1:0);
       gl.uniform3fv(uniforms.offset,item.translation);
       const paint=item.material.baseColorFactor;
@@ -348,7 +375,7 @@ async function openModel(canvas,source) {
       gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER,idx.handle);
       gl.drawElements(gl.TRIANGLES,idx.count,idx.type,idx.start);
     }
-    if(weights[0]){
+    if(weights[0]||wash?.from.weights[0]){
       // Resolve only the nearest glass surface. This avoids accumulating
       // opacity over double-sided, overlapping triangles as the body turns.
       opaque.forEach(drawItem);
@@ -373,6 +400,29 @@ async function openModel(canvas,source) {
       2*(x-rect.left)/rect.width-1,1-2*(y-rect.top)/rect.height);
   };
   render.project=(pose,bounds)=>framingFor(poseMatrix(pose),corners,bounds);
+  // Project the impact and the lower silhouette once per gesture. Coordinates
+  // are relative to a 1000 x 625 preview, independent of pixel density.
+  render.splashPoints=pose=>{
+    const m=poseMatrix(pose),scale=880*framingFor(m,corners);
+    function project(x,y,z){
+      const k=scale/(1-.43*(m[2]*x+m[5]*y+m[8]*z));
+      return [500+k*(m[0]*x+m[3]*y+m[6]*z),312.5-k*(m[1]*x+m[4]*y+m[7]*z+.052)];
+    }
+    const mesh=surfaces.find(s=>s.shell),pts=[];
+    let lo=1000,hi=0;
+    const a=mesh.xyz;
+    for(let i=0;i<a.length;i+=3){
+      const p=project(a[i],-a[i+2],a[i+1]);
+      lo=Math.min(lo,p[0]);hi=Math.max(hi,p[0]);pts.push(p);
+    }
+    const drops=[.09,.18,.25,.39,.48,.63,.78,.9].map(u=>{
+      const x=lo+u*(hi-lo);
+      let y=-Infinity;
+      for(const p of pts)y=Math.max(y,p[1]-1.8*Math.abs(p[0]-x));
+      return [x,y-4];
+    });
+    return {hit:project(-.302,.075,.023),drops,body:project(-.268,0,0),neck:project(.31,0,0)};
+  };
   return render;
 }
 
