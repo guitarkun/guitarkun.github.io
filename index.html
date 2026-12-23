@@ -6,7 +6,7 @@
 <link rel="preload" as="image" href="still-v02.webp" fetchpriority="high">
 <link rel="preload" as="image" href="mark.webp" fetchpriority="high">
 <script defer src="viewer-v2.js?v=outfitfx1" fetchpriority="high"></script>
-<script defer src="home-v2.js?v=outfitfx1" fetchpriority="high"></script>
+<script defer src="home-v2.js?v=icons2" fetchpriority="high"></script>
 <link rel="preload" as="fetch" href="strat-live.bin" crossorigin fetchpriority="high">
 <link rel="preload" as="fetch" href="city-8.mp3?v=chop1" crossorigin>
 <script>
@@ -131,11 +131,7 @@ h1 img {display:block;width:100%;height:auto;filter:url(#whiteInk)}
 button,a {color:inherit;font:inherit;cursor:pointer;touch-action:manipulation;-webkit-tap-highlight-color:transparent}
 button {padding:0;border:0;background:none}
 button:focus-visible,a:focus-visible {outline:3px solid white;outline-offset:4px;border-radius:5px}
-#sound {display:flex;align-items:center;gap:.47rem;position:absolute;right:3.3%;top:max(3.4%,env(safe-area-inset-top));height:46px;font-size:.92rem;z-index:3;letter-spacing:-.025em;text-shadow:0 1px 5px #122042aa}
-#sound b {font-weight:inherit}
-#sound svg {width:1.52rem;filter:drop-shadow(0 1px 3px #182143aa)}
 #sound[aria-pressed=true] .off,#sound[aria-pressed=false] .on{display:none}
-#sound:active {transform:scale(.96)}
 /* Anchor the hover to the crossing in each crop. Cap the resting height
    on narrower screens so the body stays clear of the road and links. */
 main {--ground:89.5%;--rest:58%}
@@ -167,15 +163,12 @@ nav span,.visually-hidden {position:absolute;width:1px;height:1px;overflow:hidde
 }
 @media(max-width:760px),(max-aspect-ratio:4/5) {
  nav {gap:clamp(.9rem,8vw,4rem)}
- #sound span {position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%)}
  nav a {width:48px;font-size:2rem}
- #sound {width:46px;justify-content:center}
 }
 @media(max-height:480px) and (orientation:landscape) {
  nav {bottom:3%}
  h1 {top:4%}
  main {--rest:54%}
- #sound {top:1%}
 }
 @media(prefers-reduced-motion:reduce){a{transition:none}}
 #brand {display:block;width:100%;cursor:default;touch-action:manipulation;user-select:none;-webkit-touch-callout:none}
@@ -217,18 +210,24 @@ nav span,.visually-hidden {position:absolute;width:1px;height:1px;overflow:hidde
 }
 @media(max-width:370px){#tone-panel .actions button{flex:auto}}
 
-.model-link {
- --hanger-size:clamp(57px,4.5vw,69px);
- display:grid;place-items:center;position:absolute;z-index:3;
- left:max(3.3%,env(safe-area-inset-left));
- top:max(calc(3.4% + 24px - var(--hanger-size) * .5),env(safe-area-inset-top));
- width:var(--hanger-size);aspect-ratio:52/55;
+/* Both corner controls share a hit area and baseline. */
+main {
+ --corner-size:clamp(57px,4.5vw,69px);
+ --corner-top:max(calc(3.4% + 24px - var(--corner-size) * .5),env(safe-area-inset-top));
+ --corner-right:max(3.3%,env(safe-area-inset-right))
 }
-.model-link svg {display:block;width:100%;height:auto;pointer-events:none;filter:drop-shadow(0 1px 3px #182143aa)}
-@media(max-width:760px),(max-aspect-ratio:4/5){.model-link{--hanger-size:60px}}
-@media(prefers-reduced-motion:no-preference){.model-link{transition:transform .2s cubic-bezier(.2,1,.35,1)}}
-.model-link:active{transform:scale(.94)}
-@media(max-height:480px) and (orientation:landscape){.model-link{top:max(1%,env(safe-area-inset-top))}}
+.model-link,#sound {
+ display:grid;place-items:center;position:absolute;z-index:3;
+ top:var(--corner-top);width:var(--corner-size);aspect-ratio:52/55;
+}
+.model-link {left:max(3.3%,env(safe-area-inset-left))}
+#sound {right:var(--corner-right)}
+.model-link svg,#sound svg {display:block;width:100%;height:auto;pointer-events:none;filter:drop-shadow(0 1px 3px #182143aa)}
+#sound svg {overflow:visible}
+@media(max-width:760px),(max-aspect-ratio:4/5){main{--corner-size:60px}}
+@media(prefers-reduced-motion:no-preference){.model-link,#sound{transition:transform .2s cubic-bezier(.2,1,.35,1)}}
+.model-link:active,#sound:active{transform:scale(.94)}
+@media(max-height:480px) and (orientation:landscape){main{--corner-top:max(1%,env(safe-area-inset-top))}}
 
 #play{cursor:grab;border-radius:12%;inset:19% 4% 13%}
 #play:active{cursor:grabbing}
@@ -324,7 +323,7 @@ nav span,.visually-hidden {position:absolute;width:1px;height:1px;overflow:hidde
  nav {width:96px;left:21%;display:grid;grid-template-columns:1fr 1fr;gap:0}
 }
 #audio-load {
- position:absolute;right:3.3%;top:calc(max(3.4%,env(safe-area-inset-top)) + 46px);
+ position:absolute;right:var(--corner-right);top:calc(var(--corner-top) + var(--corner-size) + 8px);
  width:clamp(120px,9.5vw,148px);z-index:3;pointer-events:none;
  font:700 1.05rem/1.25 Arial,sans-serif;letter-spacing:.01em;
  filter:drop-shadow(0 1px 3px #10234aa6);
@@ -342,9 +341,9 @@ nav span,.visually-hidden {position:absolute;width:1px;height:1px;overflow:hidde
  #audio-load {width:102px;font-size:.96rem}
 }
 @media (max-aspect-ratio:4/5) {
- #audio-load {right:calc(3.3% + 52px);top:calc(max(3.4%,env(safe-area-inset-top)) + 8px)}
+ #audio-load {right:calc(var(--corner-right) + var(--corner-size) + 10px);top:calc(var(--corner-top) + 16px)}
 }
-@media (max-height:480px) and (orientation:landscape){#audio-load{top:calc(1% + 46px)}}
+
 
 @media (prefers-reduced-motion:no-preference) {
   .entering .panel {animation:palette-in 530ms cubic-bezier(.2,.75,.15,1) 180ms both}
@@ -403,7 +402,7 @@ nav span,.visually-hidden {position:absolute;width:1px;height:1px;overflow:hidde
     <filter id="whiteInk" color-interpolation-filters="sRGB"><feColorMatrix type="matrix" values="0 0 0 0 1 0 0 0 0 1 0 0 0 0 1 -0.4 -0.4 -0.4 0 1.14"/></filter>
   </defs></svg>
   <h1><button type="button" id="brand" aria-controls="tone-panel" aria-expanded="false"><img src="mark.webp" fetchpriority="high" width="771" height="245" alt="ギターの妖精 ギターくん" draggable="false"></button></h1>
-  <a class="model-link" href="model.html?v=wood1" aria-label="着せ替え">
+  <a class="model-link" href="model.html?v=icons2" aria-label="着せ替え">
     <svg viewBox="0 0 52 55" fill="currentColor" aria-hidden="true" focusable="false">
       <path d="M19.8 9.4a6.25 6.25 0 1 1 9.3 5.45C26.7 16.2 26 17.2 26 19.4" fill="none" stroke="currentColor" stroke-width="4.4" stroke-linecap="round"/>
       <path d="M26 19.2 5.6 31.5C3.15 33 4.25 36.7 7.1 36.7h37.8c2.85 0 3.95-3.7 1.5-5.2Z" fill="none" stroke="currentColor" stroke-width="4.5" stroke-linejoin="round"/>
@@ -417,7 +416,6 @@ nav span,.visually-hidden {position:absolute;width:1px;height:1px;overflow:hidde
         <path class="off" d="m17 10 4 4m0-4-4 4"/><path class="on" d="M17 8a6 6 0 0 1 0 8m3-11a10.4 10.4 0 0 1 0 14"/>
       </g>
     </svg>
-    <span>Sound <b>ON</b></span>
   </button>
   <div id="audio-load" role="status">
     <span aria-hidden="true">

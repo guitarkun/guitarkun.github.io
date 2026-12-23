@@ -818,7 +818,6 @@ const pluck=(()=>{
       ? (on?'Turn sound off':'Turn sound on')
       : (on?'サウンドをオフにする':'サウンドをオンにする');
     sound.setAttribute('aria-label',label);
-    sound.querySelector('b').textContent=on?'ON':'OFF';
 
   }
   // Default ON is an armed state. Unlock on user input without playing

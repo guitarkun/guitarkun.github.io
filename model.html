@@ -6,7 +6,7 @@
 <link rel="preload" as="image" href="still-v02.webp" fetchpriority="high">
 <link rel="preload" as="image" href="mark.webp" fetchpriority="high">
 <script defer src="viewer-v2.js?v=outfitfx1" fetchpriority="high"></script>
-<script defer src="studio.js?v=compact1" fetchpriority="high"></script>
+<script defer src="studio.js?v=icons2" fetchpriority="high"></script>
 <link rel="preload" href="v02-delta.bin" as="fetch" crossorigin fetchpriority="high">
 <title>ギターくんの着せ替え・3Dモデル配布｜ギターの妖精 ギターくん</title>
 <meta name="description" content="ギターくんのボディカラーと指板を選んで、着せ替えた3DモデルをGLB形式でダウンロードできます。">
@@ -23,7 +23,7 @@
  color:var(--ink);background:#507fc2;
  font:600 16px/1.4 "Helvetica Neue",Arial,"Hiragino Kaku Gothic ProN","Yu Gothic UI","Noto Sans CJK JP",sans-serif
 }
-body,h1,p,fieldset{margin:0;padding:0;border:0}
+body,p,fieldset{margin:0;padding:0;border:0}
 [hidden]{display:none!important}
 .defs{position:absolute}
 a,input,label{touch-action:manipulation;-webkit-tap-highlight-color:transparent}
@@ -31,7 +31,7 @@ input{font:inherit;color:inherit;border:0;padding:0;background:none}
 a,label{cursor:pointer}
 a{color:inherit;text-decoration:none}
 svg{display:block;fill:none;stroke:currentColor;stroke-linecap:round;stroke-linejoin:round;stroke-width:1.9;width:1.35em;flex:none}
-a,.boards span,h1,.hint{display:flex;align-items:center;justify-content:center;gap:.44em}
+a,.boards span,.hint{display:flex;align-items:center;justify-content:center;gap:.44em}
 a,.boards span{transition:background-color .2s,box-shadow .2s,color .2s,transform .22s var(--snap)}
 a:active,.boards label:active span{transform:scale(.96);transition-duration:65ms}
 
@@ -87,14 +87,8 @@ canvas:active{cursor:grabbing}
 }
 .panel::before{content:"";position:absolute;inset:1px;z-index:-1;pointer-events:none;border-radius:inherit;
  background:radial-gradient(ellipse 90% 47% at var(--focus,12%) 20%,var(--choice),transparent);opacity:.21}
-/* The header and preview already share the scene lens. Keep panel labels sharp. */
+/* Keep the lens on the panel icons and the download text sharp. */
 .panel svg,.boards i{filter:url(#iconLens)}
-.topline,.file{display:flex;align-items:center}
-.topline{margin-bottom:clamp(18px,3vh,28px)}
-h1{margin-right:auto;font-weight:900;font-size:clamp(1.65rem,2.04vw,2.05rem);letter-spacing:-.045em;gap:.22em;transform:skewX(-7deg);-webkit-text-stroke:.022em}
-.badge{width:1.65em;transform:skewX(7deg);margin-left:-.14em}
-.badge use,.face{transition:fill .18s,stroke .18s}
-.face{stroke:var(--on-paint,currentColor)}
 fieldset{min-width:0;position:relative}
 fieldset+fieldset{margin-top:clamp(20px,3vh,32px)}
 label{position:relative}
@@ -112,10 +106,6 @@ input[type=radio]{position:absolute;inset:0;width:100%;height:100%;margin:0;opac
 .swatches label:has(:checked)::before{animation:radiate .55s ease-out}
 @keyframes radiate{from{opacity:.85;transform:scale(.5)}to{opacity:0;transform:scale(1.4)}}
 .swatches label:active svg{transform:scale(.86);transition-duration:65ms}
-@media(max-width:370px),(orientation:landscape) and (max-height:350px){
- .file{gap:5px}
- #download{font-size:.87rem;gap:5px;letter-spacing:0}
-}
 .boards{display:grid;grid-template-columns:1fr 1fr;gap:12px}
 .boards span{position:relative;background:#ffffff96;border-radius:17px;min-height:44px;padding:6px;box-shadow:inset 0 0 0 1px #22264922}
 .boards i{position:relative;display:block;width:100%;height:clamp(41px,5.5vh,56px);overflow:hidden;border-radius:12px;background:var(--base);box-shadow:inset 0 1px 5px #2a0e002e}
@@ -127,17 +117,18 @@ input[type=radio]{position:absolute;inset:0;width:100%;height:100%;margin:0;opac
 .maple{--base:#fff5e5;--dot:#38271f}
 .rosewood{--base:#723e38;--dot:#fff9ef}
 .boards input:checked+span{background:white;box-shadow:inset 0 0 0 2px var(--ink),0 4px 11px #26234510}
-#download{height:58px;background:var(--ink);color:white;font-weight:750;margin-top:clamp(23px,3.8vh,38px);border-radius:19px;gap:10px;letter-spacing:.02em;box-shadow:0 6px 15px #15163924,inset 0 1px 0 #fff4}
+#download{
+ width:min(100%,18rem);min-height:46px;margin:clamp(18px,2.7vh,26px) auto 0;padding:7px 10px;
+ background:var(--ink);color:white;font-size:.875rem;font-weight:750;line-height:1.35;
+ text-align:center;border-radius:15px;gap:7px;box-shadow:0 4px 11px #15163920,inset 0 1px 0 #fff4
+}
 #download[aria-disabled=true]{opacity:.6;pointer-events:none}
-#download svg{width:22px;stroke-width:2}
+#download svg{width:18px;stroke-width:2}
 .done,#download[data-state=sent] .arrow{display:none}
 #download[data-state=sent] .done{display:block;stroke-dasharray:24;animation:draw .28s ease-out}
 @keyframes draw{from{stroke-dashoffset:24}}
 #download[data-state=sent]{background:#165b56}
 #download[data-state=error]{background:#8e3242}
-.file{white-space:nowrap;height:24px;margin-top:13px;justify-content:center;gap:1em;font-size:.79rem;color:var(--muted)}
-#note{font-weight:600;letter-spacing:.06em}
-#original{min-height:40px;text-decoration:underline;text-underline-offset:.22em}
 :focus-visible,.swatches input:focus-visible+svg,.boards input:focus-visible+span{outline:3px solid #4257d1;outline-offset:3px}
 header :focus-visible,canvas:focus-visible{outline-color:white}
 @media(hover:hover){
@@ -153,11 +144,9 @@ header :focus-visible,canvas:focus-visible{outline-color:white}
  .panel{margin-top:76px;margin-bottom:24px;padding:24px 28px 22px}
  header{top:20px}
  .logo{width:142px}
- .topline{margin-bottom:12px}
  .swatches{--pick:45px;row-gap:3px;margin-bottom:3px}
  fieldset+fieldset{margin-top:14px}
- #download{margin-top:20px;height:52px}
- .file{margin-top:10px}
+ #download{margin-top:16px;min-height:44px}
 }
 @media(max-width:850px), (max-aspect-ratio:9/10){
  :root{--gutter:clamp(14px,4.2vw,38px)}
@@ -172,37 +161,30 @@ header :focus-visible,canvas:focus-visible{outline-color:white}
  .preview{width:min(97%,68svh,760px);margin:-8% auto}
  .hint{bottom:3%;font-size:.76rem}
  .panel{grid-area:2/1;margin:0 auto max(env(safe-area-inset-bottom),clamp(16px,3svh,36px));padding:clamp(18px,4.9vw,25px) clamp(19px,5.5vw,30px) 17px;border-radius:29px}
- h1{font-size:1.6rem}
- .topline{margin-bottom:16px}
  .swatches{--pick:clamp(43px,12vw,52px);row-gap:4px;margin-bottom:2px}
  fieldset+fieldset{margin-top:15px}
  .boards{gap:10px}
  .boards i{height:clamp(34px,4.8svh,46px)}
  .boards span{padding:5px;border-radius:15px}
- #download{height:51px;margin-top:20px;font-size:.94rem;border-radius:16px}
- .file{margin-top:9px}
+ #download{width:min(100%,16.5rem);min-height:44px;margin-top:16px;font-size:.8125rem;border-radius:14px}
 }
 @media(max-width:370px){
  .panel{padding:14px 16px}
- .file{gap:6px;font-size:.7rem}
- h1{font-size:1.35rem}
 }
 @media(max-height:705px) and (max-width:850px){
  main{grid-template-rows:minmax(205px,1fr) auto}
  .panel{margin-bottom:max(12px,env(safe-area-inset-bottom));padding-block:12px}
  header{top:max(8px,env(safe-area-inset-top))}
- .topline{margin-bottom:5px}
  .swatches{--pick:43px;row-gap:1px;margin-block:5px 3px}
  fieldset+fieldset{margin-top:12px}
- #download{margin-top:14px;height:48px}
- .file{margin-top:7px}
+ #download{margin-top:12px}
 }
 @media(orientation:portrait) and (max-height:610px){
  main{grid-template-rows:minmax(170px,1fr) auto}
  .preview{width:min(97%,55svh)}
  .display{padding-top:41px}
  .panel{margin-bottom:max(8px,env(safe-area-inset-bottom));padding-block:9px}
- #download{margin-top:10px;height:45px}
+ #download{margin-top:10px}
 }
 @media(orientation:landscape) and (max-height:540px) and (min-width:560px){
  main{--panel:clamp(315px,43vw,400px);--edge:2.5vw;grid-template-columns:1fr calc(var(--panel) + var(--edge));grid-template-rows:auto}
@@ -213,14 +195,11 @@ header :focus-visible,canvas:focus-visible{outline-color:white}
  .preview{width:98%}
  header{right:calc(var(--panel) + var(--edge) + 2vw);top:8px;left:2vw}
  .logo{width:110px}
- h1{font-size:1.35rem}
- .topline{margin-bottom:3px}
  .swatches{--pick:43px;row-gap:1px;margin-block:5px 3px}
  .boards span{padding:5px;border-radius:15px}
  .boards i{height:34px}
  fieldset+fieldset{margin-top:10px}
- #download{margin-top:12px;height:44px}
- .file{margin-top:6px}
+ #download{margin-top:12px;min-height:44px;font-size:.8125rem}
 }
 @media(orientation:landscape) and (max-height:378px) and (min-width:560px){
  .logo{width:93px}
@@ -229,18 +208,15 @@ header :focus-visible,canvas:focus-visible{outline-color:white}
 @media(orientation:landscape) and (max-height:350px) and (min-width:560px){
  main{--panel:294px}
  .panel{padding:6px 14px}
- .topline{margin:0}
  .swatches{--pick:39px;margin:0 -1% 1px}
  .swatches label{min-height:40px}
- .file{gap:6px;font-size:.7rem}
  fieldset+fieldset{margin-top:5px}
  #download{margin-top:7px}
- .file{margin-top:3px}
 }
 @supports not (grid-template-columns:subgrid){
  .exposure{grid-template-columns:1fr calc(var(--panel) + var(--edge))}
  @media(max-width:850px),(max-aspect-ratio:9/10){
- .exposure{grid-template-columns:1fr;grid-template-rows:calc(100% - 325px) auto}
+ .exposure{grid-template-columns:1fr;grid-template-rows:calc(100% - 260px) auto}
  }
 }
 @media(prefers-reduced-motion:no-preference){
@@ -324,17 +300,7 @@ header :focus-visible,canvas:focus-visible{outline-color:white}
     </div>
   </section>
 </div>
-  <section class="panel" aria-labelledby="heading">
-    <div class="topline">
-      <h1 id="heading">
-        <svg class="badge" viewBox="0 0 60 56" aria-hidden="true">
-          <g transform="rotate(-10 29 25) translate(3 1)">
-            <use href="#plectrum" fill="var(--badge,var(--choice))" stroke="currentColor" stroke-width="2.5"/>
-            <path class="face" d="M11.5 15h7m-5.7.3v6h4.5v-6M31.5 15h7m-5.8.3v6h4.5v-6M21 23q1.4 4 4 0q2.6 4 4 0" stroke-width="2.1"/>
-          </g>
-          <path d="m45 8 2-5m3 9 5-3" stroke-width="2.6"/>
-        </svg>着せ替え</h1>
-    </div>
+  <section class="panel" aria-label="着せ替え">
     <fieldset id="colors" aria-label="ボディカラー・質感" disabled>
       <div class="swatches">
         <label style="--color:#f8fafd"><input autocomplete="off" type="radio" name="color" value="#f8fafd" aria-label="ホワイト" checked><svg viewBox="0 0 50 50" aria-hidden="true">
@@ -406,14 +372,10 @@ header :focus-visible,canvas:focus-visible{outline-color:white}
         <label><input autocomplete="off" type="radio" name="wood" value="rosewood" aria-label="ローズウッド"><span><i class="rosewood" aria-hidden="true"><b></b></i></span></label>
       </div>
     </fieldset>
-    <a id="download" aria-disabled="true" download="Guitarkun_v02.glb">
+    <a id="download" href="Guitarkun_v02.glb" download="Guitarkun_v02.glb">
       <svg viewBox="0 0 24 24" aria-hidden="true"><path class="arrow" d="M12 3v12m-5-5 5 5 5-5M4 15v4a1 1 0 0 0 1 1h14a1 1 0 0 0 1-1v-4"/><path class="done" d="m4 13 5 5L20 6"/></svg>
       <span id="download-label" aria-live="polite">3Dモデルをダウンロード</span>
     </a>
-    <div class="file"><p id="note" role="status">GLB ・ v02</p>
-    <a id="original" href="Guitarkun_v02.glb" download hidden>通常版の3Dモデルをダウンロード</a>
-    </div>
-    <noscript><a href="Guitarkun_v02.glb" download>3Dモデルをダウンロード</a></noscript>
   </section>
 </main>
 </body>

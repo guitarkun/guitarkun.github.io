@@ -8,7 +8,7 @@
  const white='#f8fafd',originalWood='maple',originalFile='Guitarkun_v02.glb';
  let color=white,wood=originalWood,finish,source,draw,blobURL;
  let pose=spinPose.face();
- const label=get('#download-label'),original=get('#original'),defaultLabel=label.textContent;
+ const label=get('#download-label'),defaultLabel=label.textContent;
  const notice=get('.hint');
  let facing=0;
  function front(){
@@ -110,12 +110,11 @@
    label.textContent=text;
  }
  function normalLabel(){
-   downloadState('ready',original.hidden?defaultLabel:(en?'Download this 3D model':'この姿の3Dモデルをダウンロード'));
+   downloadState('ready',link.download===originalFile?defaultLabel:(en?'Download this 3D model':'この姿の3Dモデルをダウンロード'));
  }
  function refreshDownload(){
    try{
      const standard=color===white&&wood===originalWood;
-     original.hidden=standard;
      if(standard){
        link.href=originalFile;link.download=originalFile;
        clearURL();
@@ -128,10 +127,8 @@
      link.removeAttribute('role');link.removeAttribute('tabindex');
      normalLabel();
    }catch{
-     original.hidden=false;
      link.removeAttribute('href');link.setAttribute('role','button');link.tabIndex=0;
      link.removeAttribute('aria-disabled');
-     link.removeAttribute('role');link.removeAttribute('tabindex');
      downloadState('error',en?'Export failed · Retry':'作成できませんでした。再試行');
    }
  }
@@ -153,8 +150,6 @@
  function syncInputs(){
    const tone={glass:'#b7e6f5',metal:'#aab5ca',hologram:'#c3acff'}[color];
    panel.style.setProperty('--choice',tone||color);
-   panel.style.setProperty('--badge',tone?'url(#'+color+')':color);
-   panel.style.setProperty('--on-paint',color==='#343746'?'white':'var(--ink)');
    const i=samples.findIndex(el=>el.value===color);
    panel.style.setProperty('--focus',(13+74*(i%5)/4)+'%');
    for(const radio of samples)radio.checked=radio.value===color;
@@ -452,9 +447,8 @@
    finish.apply(color,wood);
    refreshDownload();
    paint(from);
-   if(changed&&draw&&mode!=='restore'){
-     pulse(get('.badge'),[{transform:'skewX(7deg)'},{transform:'skewX(7deg) rotate(-13deg) scale(1.1)'},{transform:'skewX(7deg)'}],310);
-     if(!from)pulse(canvas,[{transform:'none'},{transform:'translateY(-1.4%) rotate(-.55deg)'},{transform:'none'}],300);
+   if(changed&&draw&&mode!=='restore'&&!from){
+     pulse(canvas,[{transform:'none'},{transform:'translateY(-1.4%) rotate(-.55deg)'},{transform:'none'}],300);
    }
  }
  for(const radio of samples)radio.onchange=()=>update(radio.value);
@@ -489,8 +483,8 @@
      await preview();
    }catch{
      notice.hidden=false;hint.textContent=en?'Preview unavailable':'プレビューを読み込めません';
-     original.hidden=true;normalLabel();
-     link.href=originalFile;link.download=originalFile;link.removeAttribute('aria-disabled');
+     link.download=originalFile;normalLabel();
+     link.href=originalFile;link.removeAttribute('aria-disabled');
    }
  }
  const saveFinish=connectFinish('studio',()=>({color,wood,muted}),(nextColor,nextWood,silent)=>{
@@ -506,6 +500,8 @@
  }
  window.addEventListener('pageshow',resync);
  window.addEventListener('popstate',resync);
+ link.setAttribute('aria-disabled','true');
+ link.removeAttribute('href');
  downloadState('pending',en?'Preparing model…':'モデルを準備中…');
  start();
 })();
