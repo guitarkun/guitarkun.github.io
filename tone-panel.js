@@ -49,7 +49,13 @@ const ToneRig=(()=>{
     GuitarAmp.attach(context,source,destination);
     connected=true;
   }
-  let runtime;
+  let runtime,model;
+  function loadModel(priority='high'){
+    return model??=fetch('az-cleanod.json',{priority}).then(r=>{
+      if(!r.ok)throw Error('AZ_CleanOD を読み込めませんでした。');
+      return r.blob();
+    }).catch(err=>{model=null;throw err});
+  }
   function loadRuntime(){
     if(!runtime)runtime=new Promise((resolve,reject)=>{
       const script=document.createElement('script');
@@ -61,14 +67,16 @@ const ToneRig=(()=>{
     return runtime;
   }
   window.addEventListener('load',()=>{
-    if(on)loadRuntime().catch(()=>{});
+    if(on){
+      loadRuntime().catch(()=>{});
+      loadModel('low').catch(()=>{});
+    }
   },{once:true});
   async function start(){
     report(english?'Loading AZ_CleanOD…':'AZ_CleanOD を読み込み中…');
     try{
-      const [r]=await Promise.all([fetch('az-cleanod.json'),loadRuntime()]);
-      if(!r.ok)throw Error('AZ_CleanOD を読み込めませんでした。');
-      const node=await GuitarAmp.prepare('nam',await r.blob());
+      const [file]=await Promise.all([loadModel(),loadRuntime()]);
+      const node=await GuitarAmp.prepare('nam',file);
       GuitarAmp.install('nam',node,on);loaded=true;
       node.onprocessorerror=()=>{
         loaded=false;on=false;GuitarAmp.install('nam',null,false);render();

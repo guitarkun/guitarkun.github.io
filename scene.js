@@ -195,7 +195,7 @@ const pluck=(()=>{
   let ringingUntil=0;
   const voices=new Map(),takes=new Map();
   const load=(priority='high')=>fetch('strat.json',{priority}).then(r=>{if(!r.ok)throw Error('Audio unavailable');return r.json()});
-  let raw;
+  let raw,postAmp,primedAt,pendingTap;
   // Give the scene the first round of bandwidth. An early gesture starts
   // preparation synchronously, without waiting for the load event.
   window.addEventListener('load',()=>{
@@ -215,7 +215,7 @@ const pluck=(()=>{
     return 0;
   }
   async function decodeTake(encoded,context) {
-    const bytes=Uint8Array.from(atob(encoded),c=>c.charCodeAt(0));
+    const bytes=GuitarAmp.bytes(encoded);
     const buffer=await context.decodeAudioData(bytes.buffer);
     return {buffer,offset:pickStart(buffer)};
   }
@@ -239,7 +239,7 @@ const pluck=(()=>{
     limiter.threshold.value=-4;limiter.knee.value=3;limiter.ratio.value=8;
     limiter.attack.value=.003;limiter.release.value=.12;
     master=ctx.createGain();master.gain.value=0;
-    const postAmp=ctx.createGain();
+    postAmp=ctx.createGain();postAmp.gain.value=0;
     ToneRig.attach(ctx,bus,postAmp);
     const mix=ctx.createGain();
     postAmp.connect(mix);
@@ -250,6 +250,23 @@ const pluck=(()=>{
     const echo=ctx.createDelay(),send=ctx.createGain(),tone=ctx.createBiquadFilter();
     echo.delayTime.value=echoSeconds;send.gain.value=.13;tone.type='lowpass';tone.frequency.value=4200;
     postAmp.connect(send).connect(echo).connect(tone).connect(mix);
+  }
+  function prepareBank(){
+    return ready??=prepare().catch(err=>{ready=null;throw err});
+  }
+  function primeAmp(){
+    if(primedAt!==undefined)return;
+    // Run the actual graph once with zero-valued PCM. Gate the amp return
+    // separately so a throw never waits for a guitar note or loses a hit.
+    const silent=ctx.createBufferSource();
+    silent.buffer=ctx.createBuffer(1,Math.ceil(ctx.sampleRate*.048),ctx.sampleRate);
+    silent.connect(bus);
+    silent.onended=()=>silent.disconnect();
+    const start=ctx.currentTime;
+    silent.start(start);
+    postAmp.gain.setValueAtTime(0,start+.048);
+    postAmp.gain.linearRampToValueAtTime(1,start+.056);
+    primedAt=start+.056;
   }
   function damp(v,t){
     v.gate.gain.setValueAtTime(1,t);
@@ -304,8 +321,10 @@ const pluck=(()=>{
     const resumed=ctx.resume();
     prepareImpact();
     if(active)master.gain.setTargetAtTime(.84,ctx.currentTime,.005);
-    if(!ready)ready=prepare().catch(err=>{ready=null;throw err});
-    await Promise.all([resumed,ready,ToneRig.ready(),rotary.ready]);
+    const output=Promise.all([resumed,ToneRig.ready(),rotary.ready]).then(()=>{
+      if(token===generation&&active)primeAmp();
+    });
+    await Promise.all([output,prepareBank()]);
     if(token!==generation||!active)return false;
     live=true;
     return true;
@@ -333,7 +352,7 @@ const pluck=(()=>{
         voices.clear();
         takes.clear();
       }
-      const t=ctx.currentTime+(preview?.024:.012);
+      const t=Math.max(primedAt,ctx.currentTime+(preview?.024:.012));
       [48,55,59,64].forEach((midi,i)=>playNote(midi,t+i*.052,.151*3.6));
       hit=time;
     }catch(err){
@@ -342,12 +361,14 @@ const pluck=(()=>{
     }
   }
   sound.addEventListener('click',()=>startSound(false));
-  // Decode during the first drag, before a nearby wall can be hit.
+  // Start decoding on contact. Touch browsers can still require the
+  // release/click event for resume(), so don't wait on a pointerdown unlock.
   play.addEventListener('pointerdown',e=>{
-    if(!active||!e.isPrimary||e.button!==0||impactBuffer)return;
+    if(!active||!e.isPrimary||e.button!==0||live)return;
     try{
       if(!ctx)connect();
       prepareImpact();
+      prepareBank().catch(()=>{}); // enable() retries on release
     }catch(err){fail(generation,err)}
   });
   window.addEventListener('pointerup',e=>{
@@ -356,14 +377,21 @@ const pluck=(()=>{
     enable(token).catch(err=>fail(token,err));
   });
   const trigger=async midi=>{
-    if(!active)return;
+    if(!active||pendingTap===generation)return;
     const token=generation;
+    pendingTap=token;
     try{
       if(!live||ctx.state!=='running'){
         if(!await enable(token))return;
       }
-      playNote(midi,ctx.currentTime+.009,.21*3.6);
+      if(token!==generation||!active)return;
+      // Several taps during a cold load used to fire on the same sample.
+      // Admit just the first one until the output has opened.
+      if(ctx.currentTime<primedAt && ringingUntil>=primedAt)return;
+      const pitch=midi??[52,59,64,66,68,71,68,64][note++%8];
+      playNote(pitch,Math.max(primedAt,ctx.currentTime+.009),.21*3.6);
     }catch(err){fail(token,err)}
+    finally{if(pendingTap===token)pendingTap=undefined}
   };
   trigger.hover=midi=>{
     if(live&&ctx.state==='running')trigger(midi);
@@ -733,7 +761,7 @@ window.addEventListener('blur',recenter);
 document.addEventListener('visibilitychange',recenter);
 window.screen?.orientation?.addEventListener?.('change',recenter);
 watchTilt();
-play.addEventListener('click',()=>{if(orbit)orbit.until=0;hit=time;pluck([52,59,64,66,68,71,68,64][note++%8])});
+play.addEventListener('click',()=>{if(orbit)orbit.until=0;hit=time;pluck()});
 document.querySelectorAll('nav a').forEach((link,i)=>{
   link.addEventListener('pointerenter',e=>{if(e.pointerType==='mouse')pluck.hover([52,59,64,68][i])});
   link.addEventListener('focus',()=>{if(link.matches(':focus-visible')){tx=(i-1.5)*.47;ty=-.84}});

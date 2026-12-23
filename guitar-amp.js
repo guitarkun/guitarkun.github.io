@@ -67,7 +67,10 @@ const GuitarAmp = (() => {
     route();
   }
   function bytes(base64) {
-    return Uint8Array.from(atob(base64), c => c.charCodeAt(0));
+    if(Uint8Array.fromBase64)return Uint8Array.fromBase64(base64);
+    const data=atob(base64),out=new Uint8Array(data.length);
+    for(let i=0;i<data.length;i++)out[i]=data.charCodeAt(i);
+    return out;
   }
   async function register() {
     if (!context.audioWorklet) throw Error('NAMの再生に対応したブラウザで開いてください。');
@@ -136,5 +139,5 @@ const GuitarAmp = (() => {
     release(old);
     switchOn(slot, on);
   }
-  return {slots, controls, normalize, configure, setValue, attach, prepare, release, switchOn, install, restoring: null};
+  return {bytes, slots, controls, normalize, configure, setValue, attach, prepare, release, switchOn, install, restoring: null};
 })();

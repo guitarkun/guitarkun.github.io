@@ -96,8 +96,8 @@
    panel.style.setProperty('--badge',tone?'url(#'+color+')':color);
    panel.style.setProperty('--on-paint',color==='#343746'?'white':'var(--ink)');
    const i=samples.findIndex(el=>el.value===color);
-   panel.style.setProperty('--focus',(i<7?13+74*i/6:[24,46,74][i-7])+'%');
-   colorName.textContent=samples[i]?.getAttribute('aria-label')||'';
+   panel.style.setProperty('--focus',(13+74*(i%5)/4)+'%');
+   colorName.textContent=tone?'':samples[i]?.getAttribute('aria-label')||'';
    for(const radio of samples)radio.checked=radio.value===color;
    for(const radio of woodButtons)radio.checked=radio.value===wood;
    undo.disabled=!historyStack.length;

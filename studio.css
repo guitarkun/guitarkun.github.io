@@ -14,9 +14,9 @@ button,a,label{cursor:pointer}
 button:disabled{cursor:default;opacity:.32}
 a{color:inherit;text-decoration:none}
 svg{display:block;fill:none;stroke:currentColor;stroke-linecap:round;stroke-linejoin:round;stroke-width:1.9;width:1.35em;flex:none}
-button,a,.finishes span,.boards span,h1,.hint{display:flex;align-items:center;justify-content:center;gap:.44em}
-button,a,.finishes span,.boards span{transition:background-color .2s,box-shadow .2s,color .2s,transform .22s var(--snap)}
-button:enabled:active,a:active,.finishes label:active span,.boards label:active span{transform:scale(.96);transition-duration:65ms}
+button,a,.boards span,h1,.hint{display:flex;align-items:center;justify-content:center;gap:.44em}
+button,a,.boards span{transition:background-color .2s,box-shadow .2s,color .2s,transform .22s var(--snap)}
+button:enabled:active,a:active,.boards label:active span{transform:scale(.96);transition-duration:65ms}
 
 /* The city, logo and live model share the home page's optical pass.
    Paint controls stay outside it, so the samples remain color-accurate. */
@@ -78,32 +78,22 @@ fieldset+fieldset{margin-top:clamp(20px,3vh,32px)}
 legend{font-size:1.02rem;line-height:1.4;font-weight:800;letter-spacing:.015em}
 label{position:relative}
 input[type=radio]{position:absolute;inset:0;width:100%;height:100%;margin:0;opacity:0;cursor:pointer;z-index:1}
-.swatches{display:flex;margin:13px -1% 9px}
-.swatches label{width:calc(100% / 7);min-height:44px;display:grid;place-items:center;isolation:isolate}
-.swatches svg{width:96%;overflow:visible;transition:transform .25s var(--snap);filter:drop-shadow(0 2px 1px #14173321)}
+.swatches{display:grid;grid-template-columns:repeat(5,minmax(0,1fr));row-gap:6px;margin:13px -1% 9px;--pick:54px}
+.swatches label{min-height:44px;display:grid;place-items:center;isolation:isolate}
+.swatches svg{width:min(92%,var(--pick));height:var(--pick);overflow:visible;transition:transform .25s var(--snap);filter:drop-shadow(0 2px 1px #14173321)}
 .swatches .ring{fill:none;stroke-width:0;stroke:var(--ink);transform-origin:50% 50%;transition:transform .23s var(--snap),stroke-width .16s}
 .swatches input:checked+svg .ring{transform:scale(1.155);stroke-width:2}
 .swatches .check{transform-origin:center;transform:scale(.45);opacity:0;transition:transform .25s var(--snap),opacity .14s}
 .swatches :checked+svg .check{transform:scale(1);opacity:1}
-.swatches label:last-child .check{stroke:white}
+.swatches input[value="#343746"]+svg .check{stroke:white}
+.swatches input[value="metal"]+svg .check{filter:drop-shadow(0 0 1.3px white)}
 .swatches label::before{content:"";position:absolute;inset:-18%;z-index:-1;pointer-events:none;border-radius:50%;background:radial-gradient(closest-side,var(--color),transparent);opacity:0;transform:scale(.5)}
 .swatches label:has(:checked)::before{animation:radiate .55s ease-out}
 @keyframes radiate{from{opacity:.85;transform:scale(.5)}to{opacity:0;transform:scale(1.4)}}
 .swatches label:active svg{transform:scale(.86);transition-duration:65ms}
 #colors legend{width:100%}
 #color-name{float:right;font-weight:600;line-height:1.65;color:var(--muted);font-size:.82rem}
-.finishes{display:grid;grid-template-columns:1fr 1fr 1.28fr;gap:6px}
-.finishes span{
-  min-height:44px;font-size:clamp(.76rem,.95vw,.9rem);font-weight:700;letter-spacing:-.03em;
-  white-space:nowrap;gap:4px;padding:0 3px;border-radius:14px;
-  background:#ffffff96;color:var(--muted);box-shadow:inset 0 0 0 1px #22264922
-}
-.finishes svg{width:1.94em;transition:transform .28s var(--snap);filter:drop-shadow(0 1px 1px #15163721)}
-.finishes input:checked+span svg{transform:rotate(-11deg) scale(1.09)}
 @media(max-width:370px),(orientation:landscape) and (max-height:350px){
- .finishes{gap:4px}
- .finishes span{gap:2px;font-size:.73rem;border-radius:12px}
- .finishes svg{width:1.56em}
  .file{gap:5px}
  #download{font-size:.87rem;gap:5px;letter-spacing:0}
 }
@@ -117,7 +107,7 @@ input[type=radio]{position:absolute;inset:0;width:100%;height:100%;margin:0;opac
 .boards b{position:absolute;left:50%;top:50%;transform:translate(-50%,-50%);height:22%;aspect-ratio:1;border-radius:50%;background:var(--dot);box-shadow:0 0 0 .7px #30221950}
 .maple{--base:#fff5e5;--dot:#38271f}
 .rosewood{--base:#723e38;--dot:#fff9ef}
-.finishes input:checked+span,.boards input:checked+span{color:var(--ink);background:white;box-shadow:inset 0 0 0 2px var(--ink),0 4px 11px #26234510}
+.boards input:checked+span{color:var(--ink);background:white;box-shadow:inset 0 0 0 2px var(--ink),0 4px 11px #26234510}
 #download{height:58px;background:var(--ink);color:white;font-weight:750;margin-top:clamp(23px,3.8vh,38px);border-radius:19px;gap:10px;letter-spacing:.02em;box-shadow:0 6px 15px #15163924,inset 0 1px 0 #fff4}
 #download[aria-disabled=true]{opacity:.6;pointer-events:none}
 #download svg{width:22px;stroke-width:2}
@@ -129,13 +119,13 @@ input[type=radio]{position:absolute;inset:0;width:100%;height:100%;margin:0;opac
 .file{white-space:nowrap;height:24px;margin-top:13px;justify-content:center;gap:1em;font-size:.79rem;color:var(--muted)}
 #note{font-weight:600;letter-spacing:.06em}
 #original{min-height:40px;text-decoration:underline;text-underline-offset:.22em}
-:focus-visible,.swatches input:focus-visible+svg,.boards input:focus-visible+span,.finishes input:focus-visible+span{outline:3px solid #4257d1;outline-offset:3px}
+:focus-visible,.swatches input:focus-visible+svg,.boards input:focus-visible+span{outline:3px solid #4257d1;outline-offset:3px}
 header :focus-visible,canvas:focus-visible{outline-color:white}
 @media(hover:hover){
  .back:hover svg{transform:translateX(-4px)}
  .topline button:enabled:hover{background-color:#fff}
  .swatches label:hover:not(:active) svg{transform:translateY(-8%) rotate(-7deg) scale(1.07)}
- .finishes label:not(:active):hover span,.boards label:not(:active):hover span{transform:translateY(-2px);background-color:white}
+ .boards label:not(:active):hover span{transform:translateY(-2px);background-color:white}
  #download:hover{background-color:#37385d}
  #download:hover .arrow{animation:bob .65s ease-in-out infinite alternate}
  @keyframes bob{to{transform:translateY(2px)}}
@@ -146,7 +136,7 @@ header :focus-visible,canvas:focus-visible{outline-color:white}
  header{top:20px}
  .logo{width:142px}
  .topline{margin-bottom:12px}
- .swatches{margin-top:7px;margin-bottom:3px}
+ .swatches{--pick:45px;row-gap:3px;margin-top:7px;margin-bottom:3px}
  fieldset+fieldset{margin-top:14px}
  .boards{margin-top:8px}
  #download{margin-top:20px;height:52px}
@@ -168,7 +158,7 @@ header :focus-visible,canvas:focus-visible{outline-color:white}
  h1{font-size:1.6rem}
  .topline{margin-bottom:14px}
  legend{font-size:.94rem}
- .swatches{margin-top:8px;margin-bottom:2px}
+ .swatches{--pick:clamp(43px,12vw,52px);row-gap:4px;margin-top:8px;margin-bottom:2px}
  fieldset+fieldset{margin-top:15px}
  .boards{gap:10px;margin-top:9px}
  .boards i{height:clamp(34px,4.8svh,46px)}
@@ -187,7 +177,7 @@ header :focus-visible,canvas:focus-visible{outline-color:white}
  .panel{margin-bottom:max(12px,env(safe-area-inset-bottom));padding-block:12px}
  header{top:max(8px,env(safe-area-inset-top))}
  .topline{margin-bottom:5px}
- .swatches{margin-block:5px 3px}
+ .swatches{--pick:43px;row-gap:1px;margin-block:5px 3px}
  .boards i{height:30px}
  fieldset+fieldset{margin-top:12px}
  #download{margin-top:14px;height:48px}
@@ -213,7 +203,7 @@ header :focus-visible,canvas:focus-visible{outline-color:white}
  .logo{width:110px}
  h1{font-size:1.35rem}
  .topline{margin-bottom:3px}
- .swatches{margin-block:5px 3px}
+ .swatches{--pick:43px;row-gap:1px;margin-block:5px 3px}
  .boards{margin-top:5px}
  .boards span{font-size:.84rem;gap:4px;padding:5px 5px 6px}
  .boards i{height:26px}
@@ -231,9 +221,10 @@ header :focus-visible,canvas:focus-visible{outline-color:white}
  main{--panel:294px}
  .panel{padding:6px 14px}
  .topline{margin:0}
- .swatches{margin:0 -1% 1px}
+ .swatches{--pick:39px;margin:0 -1% 1px}
+ .swatches label{min-height:40px}
+ .topline button{min-height:36px;height:36px}
  .file{gap:6px;font-size:.7rem}
- .finishes span,.topline button{min-height:36px;height:36px}
  .boards{margin-top:2px}
  fieldset+fieldset{margin-top:5px}
  #download{margin-top:7px}
