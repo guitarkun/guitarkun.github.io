@@ -112,6 +112,7 @@ nav span,.visually-hidden {position:absolute;width:1px;height:1px;overflow:hidde
 .model-row {padding:.75rem 0 .55rem}
 .model-row label {display:inline-flex;gap:.45rem;align-items:center;cursor:pointer;min-height:2rem}
 .model-row strong {font-size:.97rem;font-weight:600}
+#tone-panel svg,#nam-on {filter:url(#iconLens)}
 #nam-on {width:1.02rem;height:1.02rem;margin:0;accent-color:var(--green)}
 #nam-status {font-size:.875rem;margin:0;color:#445f59}
 #nam-status:not(:empty) {padding-bottom:.5rem}
@@ -161,7 +162,14 @@ nav span,.visually-hidden {position:absolute;width:1px;height:1px;overflow:hidde
  }
  #stage {filter:url(#lens);will-change:transform}
  #brand {filter:url(#lens)}
+ nav svg,#audio-load svg {filter:url(#iconLens)}
+ #sound svg,.model-link svg {filter:url(#iconLens) drop-shadow(0 1px 3px #182143aa)}
  #picks button {will-change:transform}
+ /* Cache only the three static glyphs. Press feedback stays on the parent. */
+ #picks button svg {
+   filter:url(#iconLens) drop-shadow(0 2px 3px #11183166);
+   will-change:transform
+ }
 }
 /* The clear area between the three picks stays available to the scene. */
 #picks {

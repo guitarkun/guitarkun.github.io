@@ -88,6 +88,8 @@ canvas:active{cursor:grabbing}
 }
 .panel::before{content:"";position:absolute;inset:1px;z-index:-1;pointer-events:none;border-radius:inherit;
  background:radial-gradient(ellipse 90% 47% at var(--focus,12%) 20%,var(--choice),transparent);opacity:.21}
+/* The header and preview already share the scene lens. Keep panel labels sharp. */
+.panel svg,.boards i{filter:url(#iconLens)}
 .topline,.file{display:flex;align-items:center}
 .topline{gap:3px;margin-bottom:clamp(20px,3.2vh,36px)}
 h1{margin-right:auto;font-weight:900;font-size:clamp(1.65rem,2.04vw,2.05rem);letter-spacing:-.045em;gap:.22em;transform:skewX(-7deg);-webkit-text-stroke:.022em}
@@ -104,7 +106,7 @@ label{position:relative}
 input[type=radio]{position:absolute;inset:0;width:100%;height:100%;margin:0;opacity:0;cursor:pointer;z-index:1}
 .swatches{display:grid;grid-template-columns:repeat(5,minmax(0,1fr));row-gap:6px;margin:13px -1% 9px;--pick:54px}
 .swatches label{min-height:44px;display:grid;place-items:center;isolation:isolate}
-.swatches svg{width:min(92%,var(--pick));height:var(--pick);overflow:visible;transition:transform .25s var(--snap);filter:drop-shadow(0 2px 1px #14173321)}
+.swatches svg{width:min(92%,var(--pick));height:var(--pick);overflow:visible;transition:transform .25s var(--snap);filter:url(#iconLens) drop-shadow(0 2px 1px #14173321)}
 .swatches .ring{fill:none;stroke-width:0;stroke:var(--ink);transform-origin:50% 50%;transition:transform .23s var(--snap),stroke-width .16s}
 .swatches input:checked+svg .ring{transform:scale(1.155);stroke-width:2}
 .swatches .check{transform-origin:center;transform:scale(.45);opacity:0;transition:transform .25s var(--snap),opacity .14s}
@@ -296,6 +298,17 @@ header :focus-visible,canvas:focus-visible{outline-color:white}
         -.012 1.018 -.018 0 .016
         -.028 -.012  .966 0 .061
          0     0     0    1 0"/>
+    </filter>
+    <filter id="iconLens" color-interpolation-filters="sRGB" x="-45%" y="-45%" width="190%" height="190%">
+      <feGaussianBlur in="SourceGraphic" stdDeviation="1.05" result="soft"/>
+      <feComposite in="SourceGraphic" in2="soft" operator="arithmetic" k2=".64" k3=".36" result="core"/>
+      <feColorMatrix in="soft" type="matrix" values="
+        .76 0 0 0 .24
+        0 .75 0 0 .22
+        0 0 .74 0 .18
+        0 0 0 .31 0" result="light"/>
+      <feGaussianBlur in="light" stdDeviation="3.5" result="halo"/>
+      <feMerge><feMergeNode in="halo"/><feMergeNode in="core"/></feMerge>
     </filter>
   <linearGradient id="glass" x1="0" y1="0" x2=".86" y2="1"><stop offset="0.0" stop-color="#81c4dc"/><stop offset="0.2" stop-color="#d6f6ff"/><stop offset="0.4" stop-color="#ffffff"/><stop offset="0.6" stop-color="#a4d8f2"/><stop offset="0.8" stop-color="#ebfeff"/><stop offset="1.0" stop-color="#b0e1ef"/></linearGradient>
   <linearGradient id="metal" x1="0" y1="0" x2=".86" y2="1"><stop offset="0.0" stop-color="#525d75"/><stop offset="0.2" stop-color="#ffffff"/><stop offset="0.4" stop-color="#b6c0d2"/><stop offset="0.6" stop-color="#42495f"/><stop offset="0.8" stop-color="#e7eef9"/><stop offset="1.0" stop-color="#858da4"/></linearGradient>

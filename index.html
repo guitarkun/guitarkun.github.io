@@ -192,6 +192,7 @@ nav span,.visually-hidden {position:absolute;width:1px;height:1px;overflow:hidde
 .model-row {padding:.75rem 0 .55rem}
 .model-row label {display:inline-flex;gap:.45rem;align-items:center;cursor:pointer;min-height:2rem}
 .model-row strong {font-size:.97rem;font-weight:600}
+#tone-panel svg,#nam-on {filter:url(#iconLens)}
 #nam-on {width:1.02rem;height:1.02rem;margin:0;accent-color:var(--green)}
 #nam-status {font-size:.875rem;margin:0;color:#445f59}
 #nam-status:not(:empty) {padding-bottom:.5rem}
@@ -241,7 +242,14 @@ nav span,.visually-hidden {position:absolute;width:1px;height:1px;overflow:hidde
  }
  #stage {filter:url(#lens);will-change:transform}
  #brand {filter:url(#lens)}
+ nav svg,#audio-load svg {filter:url(#iconLens)}
+ #sound svg,.model-link svg {filter:url(#iconLens) drop-shadow(0 1px 3px #182143aa)}
  #picks button {will-change:transform}
+ /* Cache only the three static glyphs. Press feedback stays on the parent. */
+ #picks button svg {
+   filter:url(#iconLens) drop-shadow(0 2px 3px #11183166);
+   will-change:transform
+ }
 }
 /* The clear area between the three picks stays available to the scene. */
 #picks {
@@ -362,6 +370,17 @@ nav span,.visually-hidden {position:absolute;width:1px;height:1px;overflow:hidde
         -.028 -.012  .966 0 .061
          0     0     0    1 0"/>
     </filter>
+    <filter id="iconLens" color-interpolation-filters="sRGB" x="-45%" y="-45%" width="190%" height="190%">
+      <feGaussianBlur in="SourceGraphic" stdDeviation="1.05" result="soft"/>
+      <feComposite in="SourceGraphic" in2="soft" operator="arithmetic" k2=".64" k3=".36" result="core"/>
+      <feColorMatrix in="soft" type="matrix" values="
+        .76 0 0 0 .24
+        0 .75 0 0 .22
+        0 0 .74 0 .18
+        0 0 0 .31 0" result="light"/>
+      <feGaussianBlur in="light" stdDeviation="3.5" result="halo"/>
+      <feMerge><feMergeNode in="halo"/><feMergeNode in="core"/></feMerge>
+    </filter>
   </defs>
 </svg>
 <main>
@@ -377,7 +396,7 @@ nav span,.visually-hidden {position:absolute;width:1px;height:1px;overflow:hidde
     <filter id="whiteInk" color-interpolation-filters="sRGB"><feColorMatrix type="matrix" values="0 0 0 0 1 0 0 0 0 1 0 0 0 0 1 -0.4 -0.4 -0.4 0 1.14"/></filter>
   </defs></svg>
   <h1><button type="button" id="brand" aria-controls="tone-panel" aria-expanded="false"><img src="mark.webp" fetchpriority="high" width="771" height="245" alt="ギターの妖精 ギターくん" draggable="false"></button></h1>
-  <a class="model-link" href="model.html?v=splash2"><svg viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round"><path d="M9.3 6a2.7 2.7 0 1 1 4 2.36C12.4 8.87 12 9.4 12 10.6M12 10.6l9.35 6.05A1.3 1.3 0 0 1 20.64 19H3.36a1.3 1.3 0 0 1-.71-2.35Z"/></svg>着せ替え</a>
+  <a class="model-link" href="model.html?v=iconlens1"><svg viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round"><path d="M9.3 6a2.7 2.7 0 1 1 4 2.36C12.4 8.87 12 9.4 12 10.6M12 10.6l9.35 6.05A1.3 1.3 0 0 1 20.64 19H3.36a1.3 1.3 0 0 1-.71-2.35Z"/></svg>着せ替え</a>
   <button id="sound" aria-pressed="true" aria-label="サウンドをオフにする">
     <svg viewBox="0 0 24 24" aria-hidden="true" fill="currentColor">
       <path d="M3 8h4l5.5-4.5a.8.8 0 0 1 1.3.6v15.8a.8.8 0 0 1-1.3.6L7 16H3a1 1 0 0 1-1-1V9a1 1 0 0 1 1-1Z"/>

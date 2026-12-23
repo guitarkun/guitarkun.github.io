@@ -11,10 +11,29 @@ function bundle(path,files){
 }
 bundle('viewer-v2.js',['model.js','finish.js','spin.js']);
 bundle('home-v2.js',['guitar-amp.js','tone-panel.js','scene.js']);
+// Small glyphs need a much shorter diffusion radius than the background.
+// Render the translucent, warm halo behind the sharp core to retain swatch hues.
+const iconLens=`<filter id="iconLens" color-interpolation-filters="sRGB" x="-45%" y="-45%" width="190%" height="190%">
+      <feGaussianBlur in="SourceGraphic" stdDeviation="1.05" result="soft"/>
+      <feComposite in="SourceGraphic" in2="soft" operator="arithmetic" k2=".64" k3=".36" result="core"/>
+      <feColorMatrix in="soft" type="matrix" values="
+        .76 0 0 0 .24
+        0 .75 0 0 .22
+        0 0 .74 0 .18
+        0 0 0 .31 0" result="light"/>
+      <feGaussianBlur in="light" stdDeviation="3.5" result="halo"/>
+      <feMerge><feMergeNode in="halo"/><feMergeNode in="core"/></feMerge>
+    </filter>`;
 for(const name of ['index.html','en.html','model.html','model-en.html']){
   const studio=name.startsWith('model');
   const css=read(studio?'studio.css':'scene.css')+'\n'+read('travel.css');
-  const html=read(name).replace(/<style id="page-css">[\s\S]*?<\/style>/,
+  const source=read(name);
+  const lens=/<filter id="lens"[\s\S]*?<\/filter>/;
+  if(!lens.test(source))throw Error('No scene lens in '+name);
+  const html=source
+    .replace(/\s*<filter id="iconLens"[\s\S]*?<\/filter>/,'')
+    .replace(lens,match=>match+'\n    '+iconLens)
+    .replace(/<style id="page-css">[\s\S]*?<\/style>/,
      ()=>'<style id="page-css">\n'+css+'</style>');
   if(!html.includes('<style id="page-css">'))throw Error(name);
   write(name,html);
