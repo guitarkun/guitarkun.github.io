@@ -138,15 +138,17 @@ nav span,.visually-hidden {position:absolute;width:1px;height:1px;overflow:hidde
 @media(max-width:370px){#tone-panel .actions button{flex:auto}}
 
 .model-link {
+ --hanger-size:clamp(57px,4.5vw,69px);
  display:grid;place-items:center;position:absolute;z-index:3;
- left:max(3.3%,env(safe-area-inset-left));top:max(3.4%,env(safe-area-inset-top));
- width:48px;height:48px;
+ left:max(3.3%,env(safe-area-inset-left));
+ top:max(calc(3.4% + 24px - var(--hanger-size) * .5),env(safe-area-inset-top));
+ width:var(--hanger-size);aspect-ratio:52/55;
 }
-.model-link svg {width:clamp(38px,3vw,46px);height:auto;pointer-events:none;filter:drop-shadow(0 1px 3px #182143aa)}
-@media(max-width:760px),(max-aspect-ratio:4/5){.model-link svg{width:40px}}
+.model-link svg {display:block;width:100%;height:auto;pointer-events:none;filter:drop-shadow(0 1px 3px #182143aa)}
+@media(max-width:760px),(max-aspect-ratio:4/5){.model-link{--hanger-size:60px}}
 @media(prefers-reduced-motion:no-preference){.model-link{transition:transform .2s cubic-bezier(.2,1,.35,1)}}
 .model-link:active{transform:scale(.94)}
-@media(max-height:480px) and (orientation:landscape){.model-link{top:1%}}
+@media(max-height:480px) and (orientation:landscape){.model-link{top:max(1%,env(safe-area-inset-top))}}
 
 #play{cursor:grab;border-radius:12%;inset:19% 4% 13%}
 #play:active{cursor:grabbing}
