@@ -520,6 +520,7 @@ const pluck=(()=>{
     track(preloadBand());
     for(const task of ToneRig.preload?.()||[])track(task);
     if(offline){
+      warmScrapes(offline);
       track(prepareBank(offline));
       track(prepareBand(offline));
     }
@@ -586,28 +587,40 @@ const pluck=(()=>{
   // Cache a few variations at the device sample rate for repeated sixteenths.
   const scrapes=[];
   let scrapeIndex=0;
-  function rake(at,reverse){
-    const sr=ctx.sampleRate;
-    let seed=493+scrapeIndex*173;
+  function scrapeBuffer(context,index){
+    const sr=context.sampleRate;
+    if(scrapes[index]?.rate===sr)return scrapes[index].buffer;
+    let seed=493+index*173;
     const rand=()=>((seed=Math.imul(seed,1664525)+1013904223>>>0)/2147483648-1);
-    if(!scrapes[scrapeIndex]){
-      const b=ctx.createBuffer(1,Math.ceil(sr*.078),sr),pcm=b.getChannelData(0);
-      const alpha=1-Math.exp(-2*Math.PI*4950/sr),beta=1-Math.exp(-2*Math.PI*720/sr);
-      for(let i=0;i<5;i++){
-        const onset=Math.round((i*.0055+.0007*rand()+.0008)*sr);
-        const freq=560+i*183+rand()*70;
-        let lo=0,hi=0;
-        for(let k=onset;k<pcm.length;k++){
-          const t=(k-onset)/sr;
-          hi+=alpha*(rand()-hi);lo+=beta*(hi-lo);
-          const attack=Math.min(1,t*3500);
-          pcm[k]+=attack*((hi-lo)*Math.exp(-t*128)+.21*Math.sin(2*Math.PI*freq*t)*Math.exp(-t*177));
-        }
+    const b=context.createBuffer(1,Math.ceil(sr*.078),sr),pcm=b.getChannelData(0);
+    const alpha=1-Math.exp(-2*Math.PI*4950/sr),beta=1-Math.exp(-2*Math.PI*720/sr);
+    for(let i=0;i<5;i++){
+      const onset=Math.round((i*.0055+.0007*rand()+.0008)*sr);
+      const freq=560+i*183+rand()*70;
+      let lo=0,hi=0;
+      for(let k=onset;k<pcm.length;k++){
+        const t=(k-onset)/sr;
+        hi+=alpha*(rand()-hi);lo+=beta*(hi-lo);
+        const attack=Math.min(1,t*3500);
+        pcm[k]+=attack*((hi-lo)*Math.exp(-t*128)+.21*Math.sin(2*Math.PI*freq*t)*Math.exp(-t*177));
       }
-      scrapes.push(b);
     }
+    scrapes[index]={buffer:b,rate:sr};
+    return b;
+  }
+  // Prepare the pick transients one at a time outside input handlers.
+  // The normal on-demand path still works without idle callbacks.
+  function warmScrapes(context,index=0){
+    if(index>=4||!window.requestIdleCallback)return;
+    window.requestIdleCallback(()=>{
+      if(ctx&&context!==ctx)return;
+      scrapeBuffer(context,index);
+      warmScrapes(context,index+1);
+    });
+  }
+  function rake(at,reverse){
     const source=ctx.createBufferSource(),gain=ctx.createGain();
-    source.buffer=scrapes[scrapeIndex];
+    source.buffer=scrapeBuffer(ctx,scrapeIndex);
     scrapeIndex=(scrapeIndex+1)%4;
     gain.gain.value=reverse?.081:.095;
     source.playbackRate.value=reverse?1.13:1;
@@ -714,6 +727,7 @@ const pluck=(()=>{
   }
   function connect(){
     ctx=new (window.AudioContext||window.webkitAudioContext)();
+    warmScrapes(ctx);
     bus=ctx.createBiquadFilter();bus.type='highpass';bus.frequency.value=24;bus.Q.value=.707;
     const limiter=ctx.createDynamicsCompressor();
     limiter.threshold.value=-4;limiter.knee.value=3;limiter.ratio.value=8;
@@ -1015,9 +1029,11 @@ async function watchTilt(){
 // Keep the existing gaze and bob underneath the manual rotation. Once a flick
 // settles, the home mascot can face visitors again, even if it stopped backwards.
 let homeColor,homeWood,homeFinish;
+let paintedPose=null,paintedWidth=0;
 connectFinish('home',()=>({color:homeColor,wood:homeWood}),(color,wood)=>{
   homeColor=color;homeWood=wood;
   homeFinish?.apply(color,wood);
+  paintedPose=null;
 });
 // A brisk flick launches the home mascot. A slow drag, short turn or
 // release after braking still only rotates it. All velocities are px/s.
@@ -1280,11 +1296,39 @@ play.addEventListener('pointerdown',e=>{
   }else struck=!!draw;
 });
 play.addEventListener('click',e=>{if(!e.detail||struck)stroke();struck=false});
+// A short touch can begin and end between two frames. Show its down state
+// for at least one paint, without delaying the sound or the next strike.
 for(const button of instruments.keys()){
-  const strike=()=>stroke(button);
-  button.addEventListener('pointerdown',e=>{if(e.button===0)strike()});
+  const fingers=new Set();
+  let flash=0;
+  function lift(e){
+    if(fingers.delete(e.pointerId)&&!fingers.size&&!flash)button.classList.remove('contact');
+  }
+  function clear(){
+    fingers.clear();
+    cancelAnimationFrame(flash);flash=0;
+    button.classList.remove('contact');
+  }
+  button.addEventListener('pointerdown',e=>{
+    if(e.button!==0)return;
+    fingers.add(e.pointerId);
+    button.classList.add('contact');
+    if(!flash)flash=requestAnimationFrame(()=>{
+      flash=requestAnimationFrame(()=>{
+        flash=0;
+        if(!fingers.size)button.classList.remove('contact');
+      });
+    });
+    stroke(button);
+  },{passive:true});
+  // Track release even when the finger slides beyond the round hit area.
+  window.addEventListener('pointerup',lift,{passive:true});
+  window.addEventListener('pointercancel',lift,{passive:true});
+  button.addEventListener('lostpointercapture',lift);
+  window.addEventListener('blur',clear);
+  document.addEventListener('visibilitychange',clear);
   // Enter/Space and assistive clicks have no preceding pointer strike.
-  button.addEventListener('click',e=>{if(e.detail===0)strike()});
+  button.addEventListener('click',e=>{if(e.detail===0)stroke(button)});
 }
 function strokeKey(e){
   if(e.code==='KeyC')return cut;
@@ -1337,7 +1381,16 @@ function frame(now){
       if(orbit.pose===goal)orbit=null;
     }
     currentPose=flight?animateThrow(now,goal):(orbit?.pose||goal);
-    draw(currentPose,flight?.bounds);
+    // Keep the last WebGL frame during subpixel idle motion. The CSS
+    // float and shadow still advance on every frame. Compare against the
+    // last drawn pose so small movements accumulate rather than disappear.
+    const width=canvas.width;
+    const reuse=mobile&&paintedPose&&width===paintedWidth&&!flight&&!orbit&&
+      !spin.held&&currentPose.every((v,i)=>Math.abs(v-paintedPose[i])*width<.25);
+    if(!reuse){
+      draw(currentPose,flight?.bounds);
+      paintedPose=currentPose;paintedWidth=width;
+    }
     if(!still.hidden){
       still.hidden=true;
       performance.mark?.('guitarkun-first-3d-frame');
@@ -1387,6 +1440,7 @@ async function startModel(){
     homeFinish=makeFinish(source);
     homeFinish.apply(homeColor,homeWood);
     draw=await openModel(canvas,source);
+    paintedPose=null;
   }catch(e){console.warn('静止画で表示します',e)}
 }
 canvas.addEventListener('webglcontextlost',e=>{e.preventDefault();draw=null});

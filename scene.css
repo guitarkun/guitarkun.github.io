@@ -1,8 +1,7 @@
 * {box-sizing:border-box}
 body,h1 {margin:0}
 body {color:white;background:#3766ad;font:700 16px/1.15 Arial,"Helvetica Neue",sans-serif}
-/* Treat the complete scene as one exposure. Keep the controls in the hidden
-   audio panel outside the effect. */
+/* The desktop scene shares a single lens. */
 main {filter:url(#lens)}
 body::before,body::after {
   content:"";position:fixed;inset:0;pointer-events:none;z-index:4
@@ -19,12 +18,13 @@ body::after {
 }
 main {height:100vh;height:100dvh;position:relative;isolation:isolate;overflow:hidden;user-select:none;touch-action:pinch-zoom;--size:min(70vw,109vh);--size:min(70vw,109dvh)}
 
+.backdrop {display:contents}
 .sky {
   position:absolute;inset:0;z-index:-3;width:100%;height:100%;
   object-fit:cover;object-position:50% 100%;
   filter:contrast(.9) brightness(.985) saturate(.84)
 }
-main::after {
+.backdrop::after {
   content:'';position:absolute;inset:0;z-index:-2;pointer-events:none;
   background:
     linear-gradient(rgba(24,38,86,.18),transparent 25%),
@@ -38,7 +38,7 @@ main::after {
 }
 @media(max-aspect-ratio:4/5){
  .sky {width:125%;height:125%;inset:-18.4% auto auto -12.5%;object-position:50% 60%}
- main::after {
+ .backdrop::after {
    background:
      linear-gradient(transparent 69%,rgba(21,26,59,.15) 77%,rgba(17,23,54,.57) 91%,rgba(15,19,46,.39)),
      radial-gradient(ellipse 68% 25% at 55% 52%,rgba(58,53,103,.23),transparent),
@@ -151,6 +151,18 @@ nav span,.visually-hidden {position:absolute;width:1px;height:1px;overflow:hidde
 }
 @media(forced-colors:active){#play:focus-visible{outline:2px solid Highlight}}
 
+/* Keep the static street and moving guitar on separate surfaces on touch
+   screens. Pressing a pick no longer invalidates the full-screen lens. */
+@media (pointer:coarse), (max-width:760px) {
+ main {filter:none}
+ .backdrop {
+   display:block;position:absolute;inset:0;z-index:-1;overflow:hidden;
+   filter:url(#lens);pointer-events:none;will-change:transform
+ }
+ #stage {filter:url(#lens);will-change:transform}
+ #brand {filter:url(#lens)}
+ #picks button {will-change:transform}
+}
 /* The clear area between the three picks stays available to the scene. */
 #picks {
  --diameter:clamp(68px, min(20vw,10.5vh), 104px);
@@ -196,11 +208,11 @@ nav span,.visually-hidden {position:absolute;width:1px;height:1px;overflow:hidde
 #picks button:focus-visible {border-radius:50%;outline-offset:3px}
 @media (pointer:coarse){#picks kbd{display:none}}
 @media (hover:hover){#picks button:hover{background-color:#1a2f55a6;box-shadow:inset 0 0 0 1.5px #ffffffb0,0 2px 8px #10173742}}
-#picks button:is(:active,.pressed) {background-color:#e7f5ff5c;box-shadow:inset 0 0 0 2px white,0 0 14px #def0ff75}
-#picks button:is(:active,.pressed) kbd {background:white;color:#263451;border-color:white}
+#picks :is(#pick,#cut,#single):is(.contact,.pressed,:focus-visible:active) {background-color:#e7f5ff5c;box-shadow:inset 0 0 0 2px white,0 0 14px #def0ff75}
+#picks button:is(.contact,.pressed,:focus-visible:active) kbd {background:white;color:#263451;border-color:white}
 @media (prefers-reduced-motion:no-preference){
- #picks button {transition:transform .17s cubic-bezier(.2,1.5,.45,1),background-color .16s,box-shadow .16s}
- #picks button:is(:active,.pressed){transform:scale(.92);transition-duration:25ms}
+ #picks button {transition:transform .105s cubic-bezier(.2,1.3,.45,1)}
+ #picks button:is(.contact,.pressed,:focus-visible:active){transform:scale(.92);transition:none}
 }
 @media (orientation:landscape){
  #picks {--diameter:clamp(64px,min(10.8vw,20vh),120px);bottom:max(4.5%,calc(env(safe-area-inset-bottom) + 10px))}
