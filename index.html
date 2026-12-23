@@ -6,7 +6,7 @@
 <link rel="preload" as="image" href="still-v02.webp" fetchpriority="high">
 <link rel="preload" as="image" href="mark.webp" fetchpriority="high">
 <script defer src="viewer-v2.js?v=hit1" fetchpriority="high"></script>
-<script defer src="home-v2.js?v=city120a" fetchpriority="high"></script>
+<script defer src="home-v2.js?v=chop1" fetchpriority="high"></script>
 <link rel="preload" href="v02-delta.bin" as="fetch" crossorigin fetchpriority="high">
 <title>ギターの妖精 ギターくん｜公式サイト</title>
 <link rel="alternate" hreflang="ja" href="https://guitarkun.github.io/">
@@ -218,55 +218,73 @@ nav span,.visually-hidden {position:absolute;width:1px;height:1px;overflow:hidde
 }
 @media(forced-colors:active){#play:focus-visible{outline:2px solid Highlight}}
 
-/* Keep the strum control clear of the social links and phone safe areas. */
-#pick {
- display:grid;place-items:center;position:absolute;z-index:3;
- width:clamp(64px,17vw,80px);aspect-ratio:1;
+/* Match the keyboard's C/V order. Keep the whole pair out of the gaze area. */
+#picks {
+ position:absolute;z-index:3;display:flex;gap:clamp(6px,1vw,16px);
  right:max(4.5%,calc(env(safe-area-inset-right) + 10px));
  bottom:calc(max(8%,env(safe-area-inset-bottom)) + 48px + clamp(12px,3vh,32px));
- touch-action:none;-webkit-touch-callout:none;
+ --pick-size:clamp(64px,17vw,80px);
 }
-#pick svg {
+#picks button {
+ display:grid;place-items:center;position:relative;width:var(--pick-size);
+ aspect-ratio:1;touch-action:none;-webkit-touch-callout:none;
+}
+#picks svg {
  width:81%;pointer-events:none;transform:rotate(15deg);
  filter:drop-shadow(0 2px 6px #10123780);
 }
-#pick kbd {
+#picks kbd {
  position:absolute;bottom:1%;right:0;pointer-events:none;
- border:1.5px solid currentColor;border-bottom-width:3px;border-radius:6px;
- min-width:1.65rem;text-align:center;background:#1c254cc4;
- font:700 .92rem/1.5 Arial,sans-serif;box-shadow:0 2px 5px #10123733;
+ border:2px solid currentColor;border-bottom-width:4px;border-radius:8px;
+ min-width:1.8em;text-align:center;background:#1c254cc4;
+ font:700 calc(var(--pick-size)*.193)/1.5 Arial,sans-serif;
+ box-shadow:0 2px 5px #10123733;
 }
-@media (pointer:coarse){#pick kbd{display:none}}
-#pick:is(:active,.pressed) svg {transform:rotate(6deg) scale(.86)}
-#pick:is(:active,.pressed) kbd {background:white;color:#263451;border-color:white;transform:translateY(2px)}
+@media (pointer:coarse){#picks kbd{display:none}}
+#picks button:is(:active,.pressed) svg {transform:rotate(6deg) scale(.86)}
+#picks button:is(:active,.pressed) kbd {background:white;color:#263451;border-color:white;transform:translateY(2px)}
+@media (pointer:fine){#picks {--pick-size:clamp(78px,12vw,114px)}}
 @media (min-width:540px) and (orientation:landscape) {
- #pick {width:clamp(60px,10vw,76px);bottom:max(5%,calc(env(safe-area-inset-bottom) + 6px))}
+ #picks {bottom:max(5%,calc(env(safe-area-inset-bottom) + 6px));--pick-size:clamp(60px,9vw,76px)}
 }
-@media (pointer:fine) {
- #pick {transform:scale(1.5);transform-origin:bottom right}
+@media (pointer:fine) and (min-width:540px) and (orientation:landscape) {
+ #picks {--pick-size:clamp(72px,11vw,114px)}
 }
-@media (pointer:fine) and (max-width:620px) and (orientation:landscape) {
- #pick {bottom:calc(max(6%,env(safe-area-inset-bottom)) + 60px)}
+@media (min-width:540px) and (max-width:900px) and (orientation:landscape) {
+ nav {left:39%;gap:clamp(14px,4vw,32px)}
+}
+@media (max-width:539px) and (orientation:landscape) {
+ nav {left:34%;gap:1vw}
+ #picks {--pick-size:clamp(48px,12vw,64px);bottom:3%;right:3%}
 }
 @media (prefers-reduced-motion:no-preference) {
- #pick svg {transition:transform .16s cubic-bezier(.2,1.6,.45,1)}
- #pick:is(:active,.pressed) svg {transition-duration:25ms}
+ #picks svg {transition:transform .16s cubic-bezier(.2,1.6,.45,1)}
+ #picks button:is(:active,.pressed) svg {transition-duration:25ms}
 }
 @media (prefers-reduced-motion:reduce) {
- #pick:is(:active,.pressed) svg {transform:rotate(15deg);opacity:.7}
+ #picks button:is(:active,.pressed) svg {transform:rotate(15deg);opacity:.7}
 }
 #audio-load {
  position:absolute;right:3.3%;top:calc(max(3.4%,env(safe-area-inset-top)) + 46px);
- width:clamp(78px,9vw,106px);text-align:right;z-index:3;pointer-events:none;
- font:600 11px/1.35 system-ui,sans-serif;filter:drop-shadow(0 1px 3px #10234a88);
+ width:clamp(120px,9.5vw,148px);z-index:3;pointer-events:none;
+ font:700 1.05rem/1.25 Arial,sans-serif;letter-spacing:.01em;
+ filter:drop-shadow(0 1px 3px #10234aa6);
 }
+#audio-load span {display:flex;align-items:center;justify-content:center;gap:.35em}
+#audio-load svg {width:1.23em;height:1.23em}
 #audio-load progress {
- display:block;appearance:none;border:none;width:100%;height:3px;margin-top:5px;
- border-radius:2px;overflow:hidden;color:white;background:#ffffff50;
+ display:block;appearance:none;border:none;width:100%;height:5px;margin-top:6px;
+ border-radius:4px;overflow:hidden;color:white;background:#ffffff50;
 }
 #audio-load progress::-webkit-progress-bar {background:transparent}
 #audio-load progress::-webkit-progress-value {background:white;transition:width .16s}
 #audio-load progress::-moz-progress-bar {background:white}
+@media (max-width:760px),(max-aspect-ratio:4/5) {
+ #audio-load {width:102px;font-size:.96rem}
+}
+@media (max-aspect-ratio:4/5) {
+ #audio-load {right:calc(3.3% + 52px);top:calc(max(3.4%,env(safe-area-inset-top)) + 8px)}
+}
 @media (max-height:480px) and (orientation:landscape){#audio-load{top:calc(1% + 46px)}}
 
 @media (prefers-reduced-motion:no-preference) {
@@ -323,14 +341,30 @@ nav span,.visually-hidden {position:absolute;width:1px;height:1px;overflow:hidde
     </svg>
     <span>Sound <b>ON</b></span>
   </button>
-  <div id="audio-load" role="status"><span>音源準備中</span><progress max="4" value="0" aria-label="音源準備中"></progress></div>
-  <button id="pick" type="button" aria-label="コードを弾く" aria-keyshortcuts="V" title="Vキーで演奏">
-    <svg viewBox="0 0 64 68" fill="currentColor" fill-rule="evenodd" aria-hidden="true">
-      <path d="M32 3C15 3 4 9 4 21c0 12 10 28 21 40 4.5 5 9.5 5 14 0C50 49 60 33 60 21 60 9 49 3 32 3Z
-       M16 24a2.1 2.1 0 0 1 4.2 0C20.2 33 28 34 30 26a2.1 2.1 0 0 1 4 0c2 8 9.8 7 9.8-2a2.1 2.1 0 0 1 4.2 0c0 12-10.3 16-16 8-5.7 8-16 4-16-8Z"/>
-    </svg>
-    <kbd aria-hidden="true">V</kbd>
-  </button>
+  <div id="audio-load" role="status">
+    <span aria-hidden="true">
+      <svg viewBox="0 0 24 24" fill="currentColor" focusable="false">
+        <path d="M8 4.8c0-.6.4-1 .96-1.1L20 1.6a1 1 0 0 1 1.2 1v13.2c0 2.5-2.3 4-4.6 4-2.1 0-3.6-1.1-3.6-2.8 0-2.5 3.3-4.2 6-3.5V7.1l-8.8 1.7v9.1c0 2.5-2.3 4-4.6 4C3.5 21.9 2 20.7 2 19c0-2.4 3.3-4.1 6-3.4Z"/>
+      </svg>Loading
+    </span>
+    <progress max="4" value="0" aria-label="音源を読み込み中"></progress>
+  </div>
+  <div id="picks">
+    <button id="cut" type="button" aria-label="カッティング" aria-keyshortcuts="C" title="Cキーでカッティング">
+      <svg viewBox="0 0 64 68" fill="currentColor" fill-rule="evenodd" aria-hidden="true">
+        <path d="M32 3C15 3 4 9 4 21c0 12 10 28 21 40 4.5 5 9.5 5 14 0C50 49 60 33 60 21 60 9 49 3 32 3Z
+          M20 20Q22 18 24 20L32 28 40 20Q42 18 44 20T44 24L36 32 44 40Q46 42 44 44T40 44L32 36 24 44Q22 46 20 44T20 40L28 32 20 24Q18 22 20 20Z"/>
+      </svg>
+      <kbd aria-hidden="true">C</kbd>
+    </button>
+    <button id="pick" type="button" aria-label="コードを弾く" aria-keyshortcuts="V" title="Vキーで演奏">
+      <svg viewBox="0 0 64 68" fill="currentColor" fill-rule="evenodd" aria-hidden="true">
+        <path d="M32 3C15 3 4 9 4 21c0 12 10 28 21 40 4.5 5 9.5 5 14 0C50 49 60 33 60 21 60 9 49 3 32 3Z
+         M16 24a2.1 2.1 0 0 1 4.2 0C20.2 33 28 34 30 26a2.1 2.1 0 0 1 4 0c2 8 9.8 7 9.8-2a2.1 2.1 0 0 1 4.2 0c0 12-10.3 16-16 8-5.7 8-16 4-16-8Z"/>
+      </svg>
+      <kbd aria-hidden="true">V</kbd>
+    </button>
+  </div>
   <div id="shade"></div>
   <div id="stage">
     <img id="still" alt="" elementtiming="guitarkun-poster" src="still-v02.webp" fetchpriority="high" draggable="false">

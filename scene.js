@@ -4,7 +4,7 @@ const stage=document.querySelector('#stage'),shade=document.querySelector('#shad
 const play=document.querySelector('#play'),sound=document.querySelector('#sound');
 const reduced=matchMedia('(prefers-reduced-motion: reduce)'),tall=matchMedia('(max-aspect-ratio:4/5)');
 let draw=null,tx=0,ty=0,x=0,y=0,time=0,prev=0,hit=-10;
-const pick=document.querySelector('#pick');
+const pick=document.querySelector('#pick'),cut=document.querySelector('#cut');
 
 // Use the signed arc of the same gesture for both the 3D pose and the
 // speaker, including vertical and diagonal flicks and their inertial tail.
@@ -236,7 +236,7 @@ const pluck=(()=>{
   const bar=4*60/120,period=bar*bars.length;
   let bandData,decodedBand,bandBus,session,lastStroke=-Infinity,up=false;
   function preloadBand(){
-    return bandData??=fetch('city-8.mp3?v=city120a',{priority:'low'}).then(r=>{
+    return bandData??=fetch('city-8.mp3?v=chop1',{priority:'low'}).then(r=>{
       if(!r.ok)throw Error('Backing unavailable');
       return r.arrayBuffer();
     }).catch(()=>{bandData=null;return null});
@@ -284,7 +284,40 @@ const pluck=(()=>{
     }
     session=null;lastStroke=-Infinity;
   }
-  function strum(at){
+  // A brief, damped pick scrape through the same amp as the strings.
+  // Cache a few variations at the device sample rate for repeated sixteenths.
+  const scrapes=[];
+  let scrapeIndex=0;
+  function rake(at,reverse){
+    const sr=ctx.sampleRate;
+    let seed=493+scrapeIndex*173;
+    const rand=()=>((seed=Math.imul(seed,1664525)+1013904223>>>0)/2147483648-1);
+    if(!scrapes[scrapeIndex]){
+      const b=ctx.createBuffer(1,Math.ceil(sr*.078),sr),pcm=b.getChannelData(0);
+      const alpha=1-Math.exp(-2*Math.PI*4950/sr),beta=1-Math.exp(-2*Math.PI*720/sr);
+      for(let i=0;i<5;i++){
+        const onset=Math.round((i*.0055+.0007*rand()+.0008)*sr);
+        const freq=560+i*183+rand()*70;
+        let lo=0,hi=0;
+        for(let k=onset;k<pcm.length;k++){
+          const t=(k-onset)/sr;
+          hi+=alpha*(rand()-hi);lo+=beta*(hi-lo);
+          const attack=Math.min(1,t*3500);
+          pcm[k]+=attack*((hi-lo)*Math.exp(-t*128)+.21*Math.sin(2*Math.PI*freq*t)*Math.exp(-t*177));
+        }
+      }
+      scrapes.push(b);
+    }
+    const source=ctx.createBufferSource(),gain=ctx.createGain();
+    source.buffer=scrapes[scrapeIndex];
+    scrapeIndex=(scrapeIndex+1)%4;
+    gain.gain.value=reverse?.081:.095;
+    source.playbackRate.value=reverse?1.13:1;
+    source.connect(gain).connect(bus);
+    source.onended=()=>{source.disconnect();gain.disconnect()};
+    source.start(at);
+  }
+  function strum(at,muted){
     const start=groove(at);
     const dt=at-lastStroke;
     up=dt<.34&&!up;
@@ -293,16 +326,21 @@ const pluck=(()=>{
     // chord. Keep the last 16th at 120 BPM on the current chord.
     const lead=.100;
     const chord=bars[Math.max(0,Math.floor((at-start+lead)/bar+1e-7))%bars.length];
-    const count=up?3:4,spacing=up?.007:dt<.18?.007:.010;
+    const count=up?3:4;
+    const spacing=muted?(up?.006:.007):up?.007:dt<.18?.007:.010;
     const sustain=up?.205:dt<.18?.24:.42;
     // Lift the fretting hand just before the next pick attack.
     for(const v of voices.values())damp(v,at-.004);
     voices.clear();
+    if(muted)rake(at,up);
     for(let i=0;i<count;i++){
       const wire=up?i:3-i;
       const accent=up?[.86,1,.88][i]:[.82,1,.96,.87][i];
       const pitch=chord[3-wire];
-      playNote(pitch,at+spacing*i,(up?.29:.35)*accent,wire,sustain-spacing*i);
+      // A left-hand mute lets the pick pass each string, then chokes its pitch.
+      const length=muted?(up?.035:.043):sustain-spacing*i;
+      const level=muted?(up?.235:.28):up?.29:.35;
+      playNote(pitch,at+spacing*i,level*accent,wire,length,muted);
     }
     hit=time;
   }
@@ -387,7 +425,7 @@ const pluck=(()=>{
     v.gate.gain.linearRampToValueAtTime(0,t+.018);
     v.source.stop(t+.019);
   }
-  function playNote(midi,at,level,string,durationLimit=1.65){
+  function playNote(midi,at,level,string,durationLimit=1.65,muted=false){
     const key=string===undefined?midi:string+':'+midi;
     const group=bank.get(key);
     if(!group)return;
@@ -403,7 +441,10 @@ const pluck=(()=>{
     const duration=Math.min(durationLimit,(buffer.duration-offset)/speed),end=at+duration;
     env.gain.setValueAtTime(0,at);
     env.gain.linearRampToValueAtTime(level,at+.0008);
-    env.gain.setValueAtTime(level,end-Math.min(.085,duration*.22));
+    if(muted){
+      env.gain.linearRampToValueAtTime(level*.38,at+duration*.4);
+      env.gain.linearRampToValueAtTime(level*.09,at+duration*.72);
+    }else env.gain.setValueAtTime(level,end-Math.min(.085,duration*.22));
     env.gain.linearRampToValueAtTime(0,end);
     const pan=ctx.createStereoPanner();pan.pan.value=.11-wire*.037;
     source.connect(env).connect(pan).connect(gate).connect(bus);
@@ -504,7 +545,7 @@ const pluck=(()=>{
   }
   document.addEventListener('visibilitychange',()=>{if(document.hidden)leave()});
   window.addEventListener('pagehide',leave);
-  const trigger=async()=>{
+  const trigger=async(muted=false)=>{
     if(!active||document.hidden||pendingTap===generation)return;
     const token=generation;
     pendingTap=token;
@@ -514,7 +555,7 @@ const pluck=(()=>{
       }
       if(token!==generation||!active)return;
       if(ctx.currentTime<primedAt&&lastStroke>=primedAt)return;
-      strum(Math.max(primedAt,ctx.currentTime+.006));
+      strum(Math.max(primedAt,ctx.currentTime+.006),muted);
     }catch(err){fail(token,err)}
     finally{if(pendingTap===token)pendingTap=undefined}
   };
@@ -843,7 +884,7 @@ play.addEventListener('keydown',e=>{
 });
 function follow(e){
   if(spin.dragging)return;
-  if(!e.isPrimary||e.target?.closest?.('#tone-panel,#brand,#sound,#pick'))return;
+  if(!e.isPrimary||e.target?.closest?.('#tone-panel,#brand,#sound,#picks'))return;
   // Turn toward the front as the pointer approaches the dressing room.
   if(e.target?.closest?.('.model-link')){center();if(orbit){spin.stop();orbit.until=0}return}
   if(e.pointerType==='mouse'){
@@ -884,7 +925,7 @@ window.addEventListener('blur',recenter);
 document.addEventListener('visibilitychange',recenter);
 window.screen?.orientation?.addEventListener?.('change',recenter);
 watchTilt();
-function stroke(){if(orbit)orbit.until=0;hit=time;pluck()}
+function stroke(muted=false){if(orbit)orbit.until=0;hit=time;pluck(muted)}
 // A press on the model may turn into a drag, so only confirm that one on click.
 // Use the pose at contact, before the guitar has turned toward the pointer.
 let struck=false;
@@ -904,23 +945,29 @@ play.addEventListener('pointerdown',e=>{
   }else struck=!!draw;
 });
 play.addEventListener('click',e=>{if(!e.detail||struck)stroke();struck=false});
-pick.addEventListener('pointerdown',e=>{
-  if(e.button===0)stroke();
+for(const button of [cut,pick]){
+  const strike=()=>stroke(button===cut);
+  button.addEventListener('pointerdown',e=>{if(e.button===0)strike()});
+  // Enter/Space and assistive clicks have no preceding pointer strike.
+  button.addEventListener('click',e=>{if(e.detail===0)strike()});
+}
+function strokeKey(e){
+  if(e.code==='KeyC')return cut;
+  if(e.code==='KeyV')return pick;
+  if(e.key==='c'||e.key==='C')return cut;
+  if(e.key==='v'||e.key==='V')return pick;
+}
+window.addEventListener('keyup',e=>strokeKey(e)?.classList?.remove('pressed'));
+window.addEventListener('blur',()=>{
+  for(const button of [cut,pick])button.classList?.remove('pressed');
 });
-// Keep non-pointer activation (keyboard and assistive tech) without doubling taps.
-pick.addEventListener('click',e=>{if(e.detail===0)stroke()});
-function clearPick(){pick.classList?.remove('pressed')}
-window.addEventListener('keyup',e=>{
-  if(e.code==='KeyV'||e.key==='v'||e.key==='V')clearPick();
-});
-window.addEventListener('blur',clearPick);
 window.addEventListener('keydown',e=>{
   if(e.defaultPrevented||e.repeat||e.isComposing||e.ctrlKey||e.metaKey||e.altKey)return;
-  if(e.code!=='KeyV'&&e.key!=='v'&&e.key!=='V')return;
-  if(e.target?.isContentEditable||e.target?.closest?.('input,textarea,select,[role="textbox"]'))return;
+  const button=strokeKey(e);
+  if(!button||e.target?.isContentEditable||e.target?.closest?.('input,textarea,select,[role="textbox"]'))return;
   e.preventDefault();
-  pick.classList?.add('pressed');
-  stroke();
+  button.classList?.add('pressed');
+  stroke(button===cut);
 });
 document.querySelectorAll('nav a').forEach((link,i)=>{
   link.addEventListener('focus',()=>{if(link.matches(':focus-visible')){tx=(i-1.5)*.47;ty=-.84}});
