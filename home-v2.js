@@ -507,7 +507,7 @@ const pluck=(()=>{
   const fm9=[53,56,63,67],abBb=[46,56,60,63],gm7=[43,53,58,62];
   const c7b9=[48,52,58,61],ebMaj7=[51,58,62,67],eDim7=[52,58,61,67];
   const bars=[fm9,abBb,gm7,c7b9,fm9,abBb,ebMaj7,eDim7];
-  const bar=4*60/120,period=bar*bars.length;
+  const beat=60/120,bar=4*beat,period=bar*bars.length;
   let bandData,decodedBand,bandBus,session,lastStroke=-Infinity,up=false;
   function preloadBand(){
     return bandData??=fetch('city-8.mp3?v=chop1',{priority:'low'}).then(r=>{
@@ -602,7 +602,7 @@ const pluck=(()=>{
     const chord=bars[Math.max(0,Math.floor((at-start+lead)/bar+1e-7))%bars.length];
     const count=up?3:4;
     const spacing=muted?(up?.006:.007):up?.007:dt<.18?.007:.010;
-    const sustain=up?.205:dt<.18?.24:.42;
+    // All strings of an uninterrupted strum release together one beat after contact.
     // Lift the fretting hand just before the next pick attack.
     for(const v of voices.values())damp(v,at-.004);
     voices.clear();
@@ -612,7 +612,7 @@ const pluck=(()=>{
       const accent=up?[.86,1,.88][i]:[.82,1,.96,.87][i];
       const pitch=chord[3-wire];
       // A left-hand mute lets the pick pass each string, then chokes its pitch.
-      const length=muted?(up?.035:.043):sustain-spacing*i;
+      const length=muted?(up?.035:.043):beat-spacing*i;
       const level=muted?(up?.235:.28):up?.29:.35;
       playNote(pitch,at+spacing*i,level*accent,wire,length,muted);
     }
@@ -718,7 +718,11 @@ const pluck=(()=>{
     if(muted){
       env.gain.linearRampToValueAtTime(level*.38,at+duration*.4);
       env.gain.linearRampToValueAtTime(level*.09,at+duration*.72);
-    }else env.gain.setValueAtTime(level,end-Math.min(.085,duration*.22));
+    }else{
+      // Only fade the very end to prevent clicks. Keep the tone preview's longer release.
+      const release=string===undefined ? .085 : .012;
+      env.gain.setValueAtTime(level,end-Math.min(release,duration*.22));
+    }
     env.gain.linearRampToValueAtTime(0,end);
     const pan=ctx.createStereoPanner();pan.pan.value=.11-wire*.037;
     source.connect(env).connect(pan).connect(gate).connect(bus);
