@@ -157,7 +157,7 @@ nav span,.visually-hidden {position:absolute;width:1px;height:1px;overflow:hidde
  position:absolute;z-index:3;pointer-events:none;
  right:max(4%,calc(env(safe-area-inset-right) + 12px));
  bottom:calc(max(8%,env(safe-area-inset-bottom)) + 60px);
- width:calc(2.38 * var(--diameter));height:calc(1.72 * var(--diameter));
+ width:calc(1.78 * var(--diameter));height:calc(1.72 * var(--diameter));
 }
 #picks button {
  --size:calc(.69 * var(--diameter));
@@ -178,7 +178,7 @@ nav span,.visually-hidden {position:absolute;width:1px;height:1px;overflow:hidde
  transform:rotate(32deg);pointer-events:none;
 }
 #cut {bottom:0;left:0}
-#single {right:0;top:0}
+#single {left:calc(.16 * var(--diameter));top:0}
 #picks svg {
  display:block;width:68%;height:auto;pointer-events:none;transform:rotate(13deg);
  filter:drop-shadow(0 2px 3px #11183166);

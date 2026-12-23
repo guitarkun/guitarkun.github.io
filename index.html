@@ -6,7 +6,20 @@
 <link rel="preload" as="image" href="still-v02.webp" fetchpriority="high">
 <link rel="preload" as="image" href="mark.webp" fetchpriority="high">
 <script defer src="viewer-v2.js?v=hit1" fetchpriority="high"></script>
-<script defer src="home-v2.js?v=trio1" fetchpriority="high"></script>
+<script defer src="home-v2.js?v=live1" fetchpriority="high"></script>
+<link rel="preload" as="fetch" href="strat-live.bin" crossorigin fetchpriority="high">
+<link rel="preload" as="fetch" href="city-8.mp3?v=chop1" crossorigin>
+<script>
+(()=>{
+  try{if(JSON.parse(localStorage.getItem('guitarkun.az-cleanod.v1'))?.on===false)return}catch{}
+  for(const [href,as] of [['nam-runtime.js','script'],['az-cleanod.json','fetch']]){
+    const link=document.createElement('link');
+    link.rel='preload';link.href=href;link.as=as;link.fetchPriority='high';
+    if(as==='fetch')link.crossOrigin='anonymous';
+    document.head.append(link);
+  }
+})();
+</script>
 <link rel="preload" href="v02-delta.bin" as="fetch" crossorigin fetchpriority="high">
 <title>ギターの妖精 ギターくん｜公式サイト</title>
 <link rel="alternate" hreflang="ja" href="https://guitarkun.github.io/">
@@ -224,7 +237,7 @@ nav span,.visually-hidden {position:absolute;width:1px;height:1px;overflow:hidde
  position:absolute;z-index:3;pointer-events:none;
  right:max(4%,calc(env(safe-area-inset-right) + 12px));
  bottom:calc(max(8%,env(safe-area-inset-bottom)) + 60px);
- width:calc(2.38 * var(--diameter));height:calc(1.72 * var(--diameter));
+ width:calc(1.78 * var(--diameter));height:calc(1.72 * var(--diameter));
 }
 #picks button {
  --size:calc(.69 * var(--diameter));
@@ -245,7 +258,7 @@ nav span,.visually-hidden {position:absolute;width:1px;height:1px;overflow:hidde
  transform:rotate(32deg);pointer-events:none;
 }
 #cut {bottom:0;left:0}
-#single {right:0;top:0}
+#single {left:calc(.16 * var(--diameter));top:0}
 #picks svg {
  display:block;width:68%;height:auto;pointer-events:none;transform:rotate(13deg);
  filter:drop-shadow(0 2px 3px #11183166);

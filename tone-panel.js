@@ -59,6 +59,7 @@ const ToneRig=(()=>{
   function loadRuntime(){
     if(!runtime)runtime=new Promise((resolve,reject)=>{
       const script=document.createElement('script');
+      script.fetchPriority='high';
       script.src='nam-runtime.js';
       script.onload=resolve;
       script.onerror=()=>{runtime=null;reject(Error('NAM runtime unavailable'))};
@@ -67,7 +68,7 @@ const ToneRig=(()=>{
     return runtime;
   }
   function preload(){
-    return on?[loadRuntime(),loadModel('low')]:[];
+    return on?[loadRuntime(),loadModel()]:[];
   }
   async function start(){
     report(english?'Loading AZ_CleanOD…':'AZ_CleanOD を読み込み中…');

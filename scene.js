@@ -35,7 +35,13 @@ function attachRotary(ctx,input,output){
     if(ctx.audioWorklet&&typeof AudioWorkletNode==='function'){
       let node;
       try{
-        await ctx.audioWorklet.addModule('rotary.js?v=dual1');
+        // The home bundle carries this small processor so the first gesture
+        // does not wait on a new network request.
+        const fallback='rotary.js?v=dual1';
+        const url=typeof rotaryModule==='string'?URL.createObjectURL(new Blob([rotaryModule],{type:'text/javascript'})):null;
+        try{await ctx.audioWorklet.addModule(url||fallback)}
+        catch(err){if(!url)throw err;await ctx.audioWorklet.addModule(fallback)}
+        finally{if(url)URL.revokeObjectURL(url)}
         node=new AudioWorkletNode(ctx,'guitarkun-cabinet',{
           numberOfInputs:1,numberOfOutputs:1,outputChannelCount:[2],
           channelCount:2,channelCountMode:'explicit'
@@ -196,7 +202,22 @@ const pluck=(()=>{
   let ringingUntil=0;
   const voices=new Map(),takes=new Map();
   const load=(priority='high')=>fetch('strat.json',{priority}).then(r=>{if(!r.ok)throw Error('Audio unavailable');return r.json()});
-  let raw,postAmp,primedAt,pendingTap;
+  let raw,postAmp,primedAt,pendingTap,guitarLevel;
+  // Packed FLACs keep the same PCM and remove the base64 conversion.
+  async function liveTakes(){
+    const response=await fetch('strat-live.bin',{priority:'high'});
+    if(!response.ok)throw Error('Live samples unavailable');
+    const data=await response.arrayBuffer(),view=new DataView(data),takes=[];
+    for(let p=0;p<data.byteLength;){
+      const root=view.getUint8(p),wire=view.getUint8(p+1),size=view.getUint32(p+2);
+      p+=6;
+      if(!size||p+size>data.byteLength)throw Error('Incomplete take');
+      takes.push({root,wire,bytes:data.slice(p,p+size)});
+      p+=size;
+    }
+    if(takes.length!==11)throw Error('Incomplete bank');
+    return takes;
+  }
   // Show actual completed jobs, not an animation timed to a guessed load speed.
   const indicator=document.querySelector('#audio-load'),meter=indicator.querySelector('progress');
   const work=new Set();
@@ -219,7 +240,7 @@ const pluck=(()=>{
     // playback context and silent amp warm-up for the first user gesture.
     let offline;
     try{if(window.OfflineAudioContext)offline=new window.OfflineAudioContext(2,1,48000)}catch{}
-    raw=track(load('low')).catch(()=>null);
+    raw=track(liveTakes()).catch(()=>null);
     track(preloadBand());
     for(const task of ToneRig.preload?.()||[])track(task);
     if(offline){
@@ -237,7 +258,7 @@ const pluck=(()=>{
   const beat=60/120,bar=4*beat,period=bar*bars.length;
   let bandData,decodedBand,bandBus,session,lastStroke=-Infinity,up=false;
   function preloadBand(){
-    return bandData??=fetch('city-8.mp3?v=chop1',{priority:'low'}).then(r=>{
+    return bandData??=fetch('city-8.mp3?v=chop1',{priority:'auto'}).then(r=>{
       if(!r.ok)throw Error('Backing unavailable');
       return r.arrayBuffer();
     }).catch(()=>{bandData=null;return null});
@@ -320,6 +341,14 @@ const pluck=(()=>{
   }
   // Walk the actual voicing from the middle strings up and back down.
   const pickingOrder=[1,2,3,2,1,0];
+  // Change level after the amp, before delay and rotary. This includes
+  // both muted strings and pick noise without driving the amp harder.
+  function cutLevel(at,cut){
+    const gain=guitarLevel.gain;
+    gain.cancelScheduledValues(at-.003);
+    gain.setTargetAtTime(cut?.63*10**(5/20):.63,at-.003,.00042);
+    if(cut)gain.setTargetAtTime(.63,at+.085,.005);
+  }
   function perform(at,action){
     const start=groove(at);
     const dt=at-lastStroke;
@@ -328,7 +357,9 @@ const pluck=(()=>{
     const lead=.100;
     const measure=Math.max(0,Math.floor((at-start+lead)/bar+1e-7));
     const chord=bars[measure%bars.length];
-    for(const v of voices.values())damp(v,at-.004);
+    const muted=action==='cut';
+    for(const v of voices.values())damp(v,at-.004,muted?.004:.018);
+    cutLevel(at,muted);
     voices.clear();
     if(action==='single'){
       if(session.noteBar!==measure){
@@ -342,7 +373,6 @@ const pluck=(()=>{
       hit=time;
       return;
     }
-    const muted=action==='cut';
     up=!session.lastSingle&&dt<.34&&!up;
     session.lastSingle=false;
     const count=up?3:4;
@@ -371,16 +401,25 @@ const pluck=(()=>{
     }
     return 0;
   }
-  async function decodeTake(encoded,context) {
-    const bytes=GuitarAmp.bytes(encoded);
-    const buffer=await context.decodeAudioData(bytes.buffer);
-    return {buffer,offset:pickStart(buffer)};
+  function decodeTakes(takes,context){
+    return Promise.all(takes.map(async ({root,wire,bytes})=>{
+      const buffer=await context.decodeAudioData(bytes);
+      return {root,wire,buffer,offset:pickStart(buffer)};
+    }));
   }
   async function prepare(context){
-    const source=(await raw)||await load();
-    const all=await Promise.all(Object.entries(source).map(async ([pitch,{wire,data}])=>({
-      root:Number(pitch),wire,...await decodeTake(data,context)
-    })));
+    const packed=await raw;
+    let all;
+    if(packed){
+      try{all=await decodeTakes(packed,context)}catch{}
+    }
+    // A stale cache or a failed decode can still use the original recordings.
+    if(!all){
+      const source=await load();
+      all=await decodeTakes(Object.entries(source).map(([pitch,{wire,data}])=>({
+        root:Number(pitch),wire,bytes:GuitarAmp.bytes(data).buffer
+      })),context);
+    }
     const map=new Map();
     for(const base of all){
       const group=all.filter(p=>p.wire===base.wire&&Math.abs(p.root-base.root)<=1);
@@ -407,7 +446,7 @@ const pluck=(()=>{
     postAmp=ctx.createGain();postAmp.gain.value=0;
     ToneRig.attach(ctx,bus,postAmp);
     const mix=ctx.createGain();
-    const guitarLevel=ctx.createGain();guitarLevel.gain.value=.63;
+    guitarLevel=ctx.createGain();guitarLevel.gain.value=.63;
     postAmp.connect(guitarLevel).connect(mix);
     streetBus=ctx.createGain();
     rotary=attachRotary(ctx,mix,streetBus);
@@ -435,10 +474,10 @@ const pluck=(()=>{
     postAmp.gain.linearRampToValueAtTime(1,start+.056);
     primedAt=start+.056;
   }
-  function damp(v,t){
+  function damp(v,t,fade=.018){
     v.gate.gain.setValueAtTime(1,t);
-    v.gate.gain.linearRampToValueAtTime(0,t+.018);
-    v.source.stop(t+.019);
+    v.gate.gain.linearRampToValueAtTime(0,t+fade);
+    v.source.stop(t+fade+.001);
   }
   function playNote(midi,at,level,string,durationLimit=1.65,muted=false){
     const key=string===undefined?midi:string+':'+midi;
@@ -529,6 +568,7 @@ const pluck=(()=>{
       voices.clear();
       takes.clear();
       const t=Math.max(primedAt,ctx.currentTime+.024);
+      cutLevel(t,false);
       [48,55,59,64].forEach((midi,i)=>playNote(midi,t+i*.052,.151*3.6));
       hit=time;
     }catch(err){
