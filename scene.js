@@ -236,7 +236,7 @@ const pluck=(()=>{
   const bar=4*60/125,period=bar*bars.length;
   let bandData,decodedBand,bandBus,session,lastStroke=-Infinity,up=false;
   function preloadBand(){
-    return bandData??=fetch('city-8.mp3?v=brush1',{priority:'low'}).then(r=>{
+    return bandData??=fetch('city-8.mp3?v=swing2',{priority:'low'}).then(r=>{
       if(!r.ok)throw Error('Backing unavailable');
       return r.arrayBuffer();
     }).catch(()=>{bandData=null;return null});
@@ -290,8 +290,8 @@ const pluck=(()=>{
     up=dt<.34&&!up;
     lastStroke=at;
     // A slightly anticipated downbeat should already use its destination
-    // chord. This window is shorter than a 16th (120 ms); never delay a pick.
-    const lead=.070;
+    // chord, including the final 16th at 125 BPM. Only change the voicing.
+    const lead=.140;
     const chord=bars[Math.max(0,Math.floor((at-start+lead)/bar+1e-7))%bars.length];
     const count=up?3:4,spacing=up?.007:dt<.18?.007:.010;
     const sustain=up?.205:dt<.18?.24:.42;

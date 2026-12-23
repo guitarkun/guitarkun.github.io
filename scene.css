@@ -175,6 +175,12 @@ nav span,.visually-hidden {position:absolute;width:1px;height:1px;overflow:hidde
 @media (min-width:540px) and (orientation:landscape) {
  #pick {width:clamp(60px,10vw,76px);bottom:max(5%,calc(env(safe-area-inset-bottom) + 6px))}
 }
+@media (pointer:fine) {
+ #pick {transform:scale(1.5);transform-origin:bottom right}
+}
+@media (pointer:fine) and (max-width:620px) and (orientation:landscape) {
+ #pick {bottom:calc(max(6%,env(safe-area-inset-bottom)) + 60px)}
+}
 @media (prefers-reduced-motion:no-preference) {
  #pick svg {transition:transform .16s cubic-bezier(.2,1.6,.45,1)}
  #pick:is(:active,.pressed) svg {transition-duration:25ms}
