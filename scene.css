@@ -137,10 +137,15 @@ nav span,.visually-hidden {position:absolute;width:1px;height:1px;overflow:hidde
 }
 @media(max-width:370px){#tone-panel .actions button{flex:auto}}
 
-.model-link{display:flex;align-items:center;gap:.45rem;position:absolute;left:3.3%;top:max(3.4%,env(safe-area-inset-top));min-height:46px;font-size:.92rem;z-index:3;letter-spacing:-.02em;text-shadow:0 1px 5px #122042aa;text-decoration:none}
-.model-link svg{width:1.38rem;filter:drop-shadow(0 1px 3px #182143aa)}
-.model-link:hover{text-decoration:underline;text-underline-offset:4px}
-@media(max-width:760px),(max-aspect-ratio:4/5){.model-link{font-size:.8rem;left:5%;gap:.3rem}}
+.model-link {
+ display:grid;place-items:center;position:absolute;z-index:3;
+ left:max(3.3%,env(safe-area-inset-left));top:max(3.4%,env(safe-area-inset-top));
+ width:48px;height:48px;
+}
+.model-link svg {width:clamp(38px,3vw,46px);height:auto;pointer-events:none;filter:drop-shadow(0 1px 3px #182143aa)}
+@media(max-width:760px),(max-aspect-ratio:4/5){.model-link svg{width:40px}}
+@media(prefers-reduced-motion:no-preference){.model-link{transition:transform .2s cubic-bezier(.2,1,.35,1)}}
+.model-link:active{transform:scale(.94)}
 @media(max-height:480px) and (orientation:landscape){.model-link{top:1%}}
 
 #play{cursor:grab;border-radius:12%;inset:19% 4% 13%}
