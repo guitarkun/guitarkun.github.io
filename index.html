@@ -250,11 +250,12 @@ nav span,.visually-hidden {position:absolute;width:1px;height:1px;overflow:hidde
 @media (pointer:fine) and (min-width:540px) and (orientation:landscape) {
  #picks {--pick-size:clamp(72px,11vw,114px)}
 }
-@media (min-width:540px) and (max-width:900px) and (orientation:landscape) {
- nav {left:39%;gap:clamp(14px,4vw,32px)}
+@media (min-width:540px) and (max-width:1000px) and (orientation:landscape) {
+ nav {left:calc(60% - 124px);gap:clamp(14px,4vw,32px)}
 }
 @media (max-width:539px) and (orientation:landscape) {
- nav {left:34%;gap:1vw}
+ nav {left:32.5%;gap:1vw}
+ nav a {width:44px}
  #picks {--pick-size:clamp(48px,12vw,64px);bottom:3%;right:3%}
 }
 @media (prefers-reduced-motion:no-preference) {
