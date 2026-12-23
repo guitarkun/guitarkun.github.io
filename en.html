@@ -6,7 +6,7 @@
 <link rel="preload" as="image" href="still-v02.webp" fetchpriority="high">
 <link rel="preload" as="image" href="mark.webp" fetchpriority="high">
 <script defer src="viewer-v2.js?v=foil1" fetchpriority="high"></script>
-<script defer src="home-v2.js?v=groove1" fetchpriority="high"></script>
+<script defer src="home-v2.js?v=pick1" fetchpriority="high"></script>
 <link rel="preload" href="v02-delta.bin" as="fetch" crossorigin fetchpriority="high">
 <title>Guitarkun the Guitar Fairy | Official Site</title>
 <link rel="alternate" hreflang="ja" href="https://guitarkun.github.io/">
@@ -243,6 +243,33 @@ nav span,.visually-hidden {position:absolute;width:1px;height:1px;overflow:hidde
 }
 @media(forced-colors:active){#play:focus-visible{outline:2px solid Highlight}}
 
+/* The touch pick sits above the links in portrait and alongside them on wide phones. */
+#pick {display:none}
+@media (pointer:coarse),(any-pointer:coarse) and (max-width:1024px) {
+ #pick {
+   display:grid;place-items:center;position:absolute;z-index:3;
+   width:clamp(64px,17vw,80px);aspect-ratio:1;
+   right:max(4.5%,calc(env(safe-area-inset-right) + 10px));
+   bottom:calc(max(8%,env(safe-area-inset-bottom)) + 48px + clamp(12px,3vh,32px));
+   touch-action:none;-webkit-touch-callout:none;
+ }
+ #pick svg {
+   width:81%;pointer-events:none;transform:rotate(15deg);
+   filter:drop-shadow(0 2px 6px #10123780);
+ }
+ #pick:active svg {transform:rotate(6deg) scale(.86)}
+}
+@media (min-width:540px) and (orientation:landscape) {
+ #pick {width:clamp(60px,10vw,76px);bottom:max(5%,calc(env(safe-area-inset-bottom) + 6px))}
+}
+@media (prefers-reduced-motion:no-preference) {
+ #pick svg {transition:transform .16s cubic-bezier(.2,1.6,.45,1)}
+ #pick:active svg {transition-duration:25ms}
+}
+@media (prefers-reduced-motion:reduce) {
+ #pick:active svg {transform:rotate(15deg);opacity:.7}
+}
+
 @media (prefers-reduced-motion:no-preference) {
   .entering .panel {animation:palette-in 530ms cubic-bezier(.2,.75,.15,1) 180ms both}
   @keyframes palette-in {from {opacity:0;transform:translateX(56px)}}
@@ -297,11 +324,17 @@ nav span,.visually-hidden {position:absolute;width:1px;height:1px;overflow:hidde
     </svg>
     <span>Sound <b>ON</b></span>
   </button>
+  <button id="pick" type="button" aria-label="Strum chord" aria-keyshortcuts="V">
+    <svg viewBox="0 0 64 68" fill="currentColor" fill-rule="evenodd" aria-hidden="true">
+      <path d="M32 3C15 3 4 9 4 21c0 12 10 28 21 40 4.5 5 9.5 5 14 0C50 49 60 33 60 21 60 9 49 3 32 3Z
+       M16 24a2.1 2.1 0 0 1 4.2 0C20.2 33 28 34 30 26a2.1 2.1 0 0 1 4 0c2 8 9.8 7 9.8-2a2.1 2.1 0 0 1 4.2 0c0 12-10.3 16-16 8-5.7 8-16 4-16-8Z"/>
+    </svg>
+  </button>
   <div id="shade"></div>
   <div id="stage">
     <img id="still" alt="" elementtiming="guitarkun-poster" src="still-v02.webp" fetchpriority="high" draggable="false">
     <canvas aria-hidden="true"></canvas>
-    <button id="play" aria-keyshortcuts="ArrowUp ArrowLeft ArrowRight ArrowDown" aria-label="Flick or use arrow keys to throw Guitarkun (up for distance), drag to spin or tap to strum a chord with the backing band"></button>
+    <button id="play" aria-keyshortcuts="V ArrowUp ArrowLeft ArrowRight ArrowDown" aria-label="Flick or use arrow keys to throw Guitarkun (up for distance), drag to spin or tap to strum a chord with the backing band"></button>
   </div>
   <nav aria-label="Official social media">
     <a href="https://www.youtube.com/@guitarkun" target="_blank" rel="noopener noreferrer">

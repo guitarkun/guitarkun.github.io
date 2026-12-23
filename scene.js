@@ -4,7 +4,7 @@ const stage=document.querySelector('#stage'),shade=document.querySelector('#shad
 const play=document.querySelector('#play'),sound=document.querySelector('#sound');
 const reduced=matchMedia('(prefers-reduced-motion: reduce)'),tall=matchMedia('(max-aspect-ratio:4/5)');
 let draw=null,tx=0,ty=0,x=0,y=0,time=0,prev=0,hit=-10;
-const stagePage=document.querySelector('main');
+const stagePage=document.querySelector('main'),pick=document.querySelector('#pick');
 
 // Use the signed arc of the same gesture for both the 3D pose and the
 // speaker, including vertical and diagonal flicks and their inertial tail.
@@ -451,8 +451,7 @@ const pluck=(()=>{
   sound.addEventListener('click',()=>startSound(false));
   // Start decoding on contact. Touch browsers can still require the
   // release/click event for resume(), so don't wait on a pointerdown unlock.
-  stagePage.addEventListener('pointerdown',e=>{
-    if(e.target!==play&&e.target.closest('button,a,nav,h1'))return;
+  play.addEventListener('pointerdown',e=>{
     if(!active||!e.isPrimary||e.button!==0||live)return;
     try{
       if(!ctx)connect();
@@ -815,7 +814,7 @@ play.addEventListener('keydown',e=>{
 });
 function follow(e){
   if(spin.dragging)return;
-  if(!e.isPrimary||e.target?.closest?.('#tone-panel,#brand,#sound'))return;
+  if(!e.isPrimary||e.target?.closest?.('#tone-panel,#brand,#sound,#pick'))return;
   // Turn toward the front as the pointer approaches the dressing room.
   if(e.target?.closest?.('.model-link')){center();if(orbit){spin.stop();orbit.until=0}return}
   if(e.pointerType==='mouse'){
@@ -857,9 +856,28 @@ document.addEventListener('visibilitychange',recenter);
 window.screen?.orientation?.addEventListener?.('change',recenter);
 watchTilt();
 function stroke(){if(orbit)orbit.until=0;hit=time;pluck()}
+// A press on the model may turn into a drag, so only confirm that one on click.
 play.addEventListener('click',stroke);
+function openStage(e){
+  return !e.defaultPrevented&&!e.target.closest('button,a,nav,h1');
+}
+stagePage.addEventListener('pointerdown',e=>{
+  if(e.button===0&&e.isPrimary&&openStage(e))stroke();
+});
+pick.addEventListener('pointerdown',e=>{
+  if(e.button===0)stroke();
+});
+// Keep non-pointer activation (keyboard and assistive tech) without doubling taps.
+pick.addEventListener('click',e=>{if(e.detail===0)stroke()});
 stagePage.addEventListener('click',e=>{
-  if(!e.defaultPrevented&&!e.target.closest('button,a,nav,h1'))stroke();
+  if(!e.detail&&openStage(e))stroke();
+});
+window.addEventListener('keydown',e=>{
+  if(e.defaultPrevented||e.repeat||e.isComposing||e.ctrlKey||e.metaKey||e.altKey)return;
+  if(e.code!=='KeyV'&&e.key!=='v'&&e.key!=='V')return;
+  if(e.target?.isContentEditable||e.target?.closest?.('input,textarea,select,[role="textbox"]'))return;
+  e.preventDefault();
+  stroke();
 });
 document.querySelectorAll('nav a').forEach((link,i)=>{
   link.addEventListener('focus',()=>{if(link.matches(':focus-visible')){tx=(i-1.5)*.47;ty=-.84}});
