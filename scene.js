@@ -9,7 +9,7 @@ const instruments=new Map([[cut,'cut'],[pick,'strum'],[single,'single']]);
 
 // Use the signed arc of the same gesture for both the 3D pose and the
 // speaker, including vertical and diagonal flicks and their inertial tail.
-function attachRotary(ctx,input,output){
+function attachRotary(ctx,input,output,direct){
   let axisX=0,axisY=0,angle=0,engine;
   input.channelCount=2;
   input.channelCountMode='explicit';
@@ -37,14 +37,14 @@ function attachRotary(ctx,input,output){
       try{
         // The home bundle carries this small processor so the first gesture
         // does not wait on a new network request.
-        const fallback='rotary.js?v=dual1';
+        const fallback='rotary.js?v=dual2';
         const url=typeof rotaryModule==='string'?URL.createObjectURL(new Blob([rotaryModule],{type:'text/javascript'})):null;
         try{await ctx.audioWorklet.addModule(url||fallback)}
         catch(err){if(!url)throw err;await ctx.audioWorklet.addModule(fallback)}
         finally{if(url)URL.revokeObjectURL(url)}
         node=new AudioWorkletNode(ctx,'guitarkun-cabinet',{
           numberOfInputs:1,numberOfOutputs:1,outputChannelCount:[2],
-          channelCount:2,channelCountMode:'explicit'
+          channelCount:2,channelCountMode:'explicit',processorOptions:{direct}
         });
         node.onprocessorerror=()=>{
           node.onprocessorerror=null;
@@ -198,6 +198,7 @@ function attachStreet(ctx,input,output){
 // Trimmed, level matched and tuned FLACs. Neighbouring frets are transposed at playback.
 const pluck=(()=>{
   let ctx,bus,master,ready,bank,rotary,active=true,live=false,generation=0;
+  let fastTouch=false;
   const echoSeconds=.29;
   let ringingUntil=0;
   const voices=new Map(),takes=new Map();
@@ -358,8 +359,9 @@ const pluck=(()=>{
   // both muted strings and pick noise without driving the amp harder.
   function cutLevel(at,cut){
     const gain=guitarLevel.gain;
-    gain.cancelScheduledValues(at-.003);
-    gain.setTargetAtTime(cut?.63*10**(5/20):.63,at-.003,.00042);
+    const change=Math.max(ctx.currentTime,at-.003);
+    gain.cancelScheduledValues(change);
+    gain.setTargetAtTime(cut?.63*10**(5/20):.63,change,.00042);
     if(cut)gain.setTargetAtTime(.63,at+.085,.005);
   }
   function perform(at,action){
@@ -371,7 +373,8 @@ const pluck=(()=>{
     const measure=Math.max(0,Math.floor((at-start+lead)/bar+1e-7));
     const chord=bars[measure%bars.length];
     const muted=action==='cut';
-    for(const v of voices.values())damp(v,at-.004,muted?.004:.018);
+    const releaseAt=Math.max(ctx.currentTime,at-.004);
+    for(const v of voices.values())damp(v,releaseAt,muted?.004:.018);
     cutLevel(at,muted);
     voices.clear();
     if(action==='single'){
@@ -449,13 +452,34 @@ const pluck=(()=>{
     }
     bank=map;raw=null;
   }
-  function connect(){
-    ctx=new (window.AudioContext||window.webkitAudioContext)();
-    warmScrapes(ctx);
-    bus=ctx.createBiquadFilter();bus.type='highpass';bus.frequency.value=24;bus.Q.value=.707;
+  function outputGuard(){
+    if(fastTouch&&ctx.createWaveShaper){
+      // A native, memoryless soft knee avoids the compressor's look-ahead.
+      // Leave ordinary peaks linear and compensate the full-scale reduction.
+      const guard=ctx.createWaveShaper(),curve=new Float32Array(4097);
+      const knee=10**(-4/20),span=.20;
+      const bend=x=>x<=knee?x:knee+span*Math.tanh((x-knee)/span);
+      const makeup=bend(1)**(-.6);
+      for(let i=0;i<=2048;i++){
+        const y=bend(i/2048)*makeup;
+        curve[2048+i]=y;
+        curve[2048-i]=-y;
+      }
+      guard.curve=curve;
+      guard.oversample='none';
+      return guard;
+    }
     const limiter=ctx.createDynamicsCompressor();
     limiter.threshold.value=-4;limiter.knee.value=3;limiter.ratio.value=8;
     limiter.attack.value=.003;limiter.release.value=.12;
+    return limiter;
+  }
+  function connect(){
+    fastTouch=touchScreen.matches;
+    ctx=new (window.AudioContext||window.webkitAudioContext)({latencyHint:'interactive'});
+    warmScrapes(ctx);
+    bus=ctx.createBiquadFilter();bus.type='highpass';bus.frequency.value=24;bus.Q.value=.707;
+    const limiter=outputGuard();
     master=ctx.createGain();master.gain.value=0;
     postAmp=ctx.createGain();postAmp.gain.value=0;
     ToneRig.attach(ctx,bus,postAmp);
@@ -463,7 +487,7 @@ const pluck=(()=>{
     guitarLevel=ctx.createGain();guitarLevel.gain.value=.63;
     postAmp.connect(guitarLevel).connect(mix);
     streetBus=ctx.createGain();
-    rotary=attachRotary(ctx,mix,streetBus);
+    rotary=attachRotary(ctx,mix,streetBus,fastTouch);
     followDepth=attachStreet(ctx,streetBus,limiter);
     bandBus=ctx.createGain();bandBus.gain.value=.98;bandBus.connect(limiter);
     limiter.connect(master).connect(ctx.destination);
@@ -628,7 +652,9 @@ const pluck=(()=>{
       }
       if(token!==generation||!active)return;
       if(ctx.currentTime<primedAt&&lastStroke>=primedAt)return;
-      perform(Math.max(primedAt,ctx.currentTime+.006),action);
+      // Once primed, schedule the first string at the current audio time on
+      // touch devices. Only the remaining strings need a future start.
+      perform(Math.max(primedAt,ctx.currentTime+(fastTouch?0:.006)),action);
     }catch(err){fail(token,err)}
     finally{if(pendingTap===token)pendingTap=undefined}
   };

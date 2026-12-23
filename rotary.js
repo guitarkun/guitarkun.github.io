@@ -95,8 +95,9 @@ class Rotor {
 }
 
 class GuitarCabinet extends AudioWorkletProcessor {
-  constructor(){
+  constructor(options){
     super();
+    this.direct=!!options?.processorOptions?.direct;
     this.radius=Math.round(sampleRate*.0016);
     this.taps=crossover(this.radius);
     this.mid=new Float32Array(mask+1);
@@ -120,14 +121,14 @@ class GuitarCabinet extends AudioWorkletProcessor {
     const out=outputs[0],l=out[0],r=out[1];
     const {mid,side,radius,taps,horn,drum}=this;
     let i=this.head;
-    // At rest keep only the dry delay line. No convolution or rotor math
-    // is needed while the visitor is looking at the page or playing normally.
+    // Keep history warm even when touch playback reads the current sample.
+    // This lets a subsequent spin act on an already ringing note.
     if(!this.running){
       for(let j=0;j<l.length;j++){
         const x=left?left[j]:0,y=right?right[j]:0;
         mid[i]=.5*(x+y);
         side[i]=.5*(x-y);
-        const p=(i-radius-padding)&mask;
+        const p=this.direct?i:(i-radius-padding)&mask;
         l[j]=mid[p]+side[p];
         r[j]=mid[p]-side[p];
         i=(i+1)&mask;
@@ -154,8 +155,11 @@ class GuitarCabinet extends AudioWorkletProcessor {
       horn.mix+=horn.dm;
       drum.mix+=drum.dm;
       const bass=drum.ring[dry],treble=horn.ring[dry];
-      const base=mid[(center-padding)&mask];
-      const width=side[(center-padding)&mask]*(1-.35*(horn.mix+drum.mix));
+      // Crossfade to the phase-aligned dry path as the rotors engage.
+      const p=(center-padding)&mask;
+      const direct=this.direct?1-Math.max(horn.mix,drum.mix):0;
+      const base=mid[p]+direct*(mid[i]-mid[p]);
+      const width=(side[p]+direct*(side[i]-side[p]))*(1-.35*(horn.mix+drum.mix));
       l[j]=base+width+drum.mix*(drum.left.read(drum,i)-bass)+horn.mix*(horn.left.read(horn,i)-treble);
       r[j]=base-width+drum.mix*(drum.right.read(drum,i)-bass)+horn.mix*(horn.right.read(horn,i)-treble);
       i=(i+1)&mask;
