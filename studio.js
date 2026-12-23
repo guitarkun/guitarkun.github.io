@@ -3,7 +3,6 @@
  const get=s=>document.querySelector(s);
  const en=document.documentElement.lang==='en';
  const canvas=get('#viewer'),link=get('#download'),hint=get('.hint span');
- const reset=get('.reset');
  const samples=[...document.querySelectorAll('input[name=color]')];
  const woodButtons=[...document.querySelectorAll('input[name=wood]')];
  const white='#f8fafd',originalWood='maple',originalFile='Guitarkun_v02.glb';
@@ -38,7 +37,7 @@
    else return;
    e.preventDefault();
  });
- const panel=get('.panel'),undo=get('#undo');
+ const panel=get('.panel');
  const reduced=matchMedia('(prefers-reduced-motion: reduce)');
  // Fetch only in the studio. Unlock audio on a real change and schedule on
  // the audio clock, without waiting for a frame to cross the impact time.
@@ -101,7 +100,6 @@
  })();
  let muted=false;
  document.addEventListener('visibilitychange',()=>{if(document.hidden)cues.stop()});
- const historyStack=[];
  let feedback,paintFrame=0;
  function clearURL(){
    if(blobURL){URL.revokeObjectURL(blobURL);blobURL=null}
@@ -161,7 +159,6 @@
    panel.style.setProperty('--focus',(13+74*(i%5)/4)+'%');
    for(const radio of samples)radio.checked=radio.value===color;
    for(const radio of woodButtons)radio.checked=radio.value===wood;
-   undo.disabled=!historyStack.length;
  }
  // Draw in preview coordinates, with extra room for falling paint and smoke.
  const fx=get('#effects');
@@ -444,10 +441,6 @@
  }
  function update(value,nextWood=wood,mode='select'){
    const next=value.toLowerCase(),changed=next!==color||wood!==nextWood;
-   if(changed&&mode!=='restore'&&mode!=='undo'){
-     historyStack.push({color,wood});
-     if(historyStack.length>60)historyStack.shift();
-   }
    if(paintFrame){
      stopEffect();finish.apply(color,wood);
    }
@@ -466,19 +459,6 @@
  }
  for(const radio of samples)radio.onchange=()=>update(radio.value);
  for(const radio of woodButtons)radio.onchange=()=>update(color,radio.value);
- undo.onclick=()=>{
-   const last=historyStack.pop();
-   if(last)update(last.color,last.wood,'undo');
- };
- window.addEventListener('keydown',e=>{
-   if((e.ctrlKey||e.metaKey)&&!e.shiftKey&&e.key.toLowerCase()==='z'&&!undo.disabled){
-     e.preventDefault();undo.click();
-   }
- });
- reset.onclick=()=>{
-   update(white,originalWood);front();
-   pulse(get('.reset svg'),[{transform:'rotate(-270deg)'},{transform:'none'}],430);
- };
  async function preview(){
    try{
      draw=await openModel(canvas,source);
@@ -505,7 +485,7 @@
      const url=URL.createObjectURL(new Blob([bytes],{type:'image/png'}));
      panel.style.setProperty('--grain','url("'+url+'")');
      update(color,wood,'restore');
-     get('#colors').disabled=get('#woods').disabled=reset.disabled=false;
+     get('#colors').disabled=get('#woods').disabled=false;
      await preview();
    }catch{
      notice.hidden=false;hint.textContent=en?'Preview unavailable':'プレビューを読み込めません';
@@ -516,7 +496,6 @@
  const saveFinish=connectFinish('studio',()=>({color,wood,muted}),(nextColor,nextWood,silent)=>{
    muted=silent;
    cues.stop();
-   historyStack.length=0;
    update(nextColor,nextWood,'restore');
  });
  // History can restore native form fields after pageshow. The same state
