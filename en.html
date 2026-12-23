@@ -265,6 +265,9 @@ nav span,.visually-hidden {position:absolute;width:1px;height:1px;overflow:hidde
  font:700 calc(var(--pick-size)*.193)/1.5 Arial,sans-serif;
  box-shadow:0 2px 5px #10123733;
 }
+/* Smaller secondary pick, same hit area and pressed animation. */
+#cut svg {width:68.85%}
+#cut kbd {right:7.5%;bottom:8.5%;font-size:max(.8125rem,calc(var(--pick-size)*.17))}
 @media (pointer:coarse){#picks kbd{display:none}}
 #picks button:is(:active,.pressed) svg {transform:rotate(6deg) scale(.86)}
 #picks button:is(:active,.pressed) kbd {background:white;color:#263451;border-color:white;transform:translateY(2px)}
