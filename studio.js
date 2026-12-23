@@ -38,7 +38,7 @@
    else return;
    e.preventDefault();
  });
- const panel=get('.panel'),undo=get('#undo'),colorName=get('#color-name');
+ const panel=get('.panel'),undo=get('#undo');
  const reduced=matchMedia('(prefers-reduced-motion: reduce)');
  // Fetch only in the studio. Unlock audio on a real change and schedule on
  // the audio clock, without waiting for a frame to cross the impact time.
@@ -159,7 +159,6 @@
    panel.style.setProperty('--on-paint',color==='#343746'?'white':'var(--ink)');
    const i=samples.findIndex(el=>el.value===color);
    panel.style.setProperty('--focus',(13+74*(i%5)/4)+'%');
-   colorName.textContent=tone?'':samples[i]?.getAttribute('aria-label')||'';
    for(const radio of samples)radio.checked=radio.value===color;
    for(const radio of woodButtons)radio.checked=radio.value===wood;
    undo.disabled=!historyStack.length;

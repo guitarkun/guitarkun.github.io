@@ -6,7 +6,7 @@
 <link rel="preload" as="image" href="still-v02.webp" fetchpriority="high">
 <link rel="preload" as="image" href="mark.webp" fetchpriority="high">
 <script defer src="viewer-v2.js?v=outfitfx1" fetchpriority="high"></script>
-<script defer src="studio.js?v=outfitfx1" fetchpriority="high"></script>
+<script defer src="studio.js?v=swatch1" fetchpriority="high"></script>
 <link rel="preload" href="v02-delta.bin" as="fetch" crossorigin fetchpriority="high">
 <title>Customize and Download Guitarkun | 3D Model</title>
 <meta name="description" content="Pick a body color and fingerboard for Guitarkun, then download your customized 3D model as a GLB file.">
@@ -118,7 +118,6 @@ input[type=radio]{position:absolute;inset:0;width:100%;height:100%;margin:0;opac
 @keyframes radiate{from{opacity:.85;transform:scale(.5)}to{opacity:0;transform:scale(1.4)}}
 .swatches label:active svg{transform:scale(.86);transition-duration:65ms}
 #colors legend{width:100%}
-#color-name{float:right;font-weight:600;line-height:1.65;color:var(--muted);font-size:.82rem}
 @media(max-width:370px),(orientation:landscape) and (max-height:350px){
  .file{gap:5px}
  #download{font-size:.87rem;gap:5px;letter-spacing:0}
@@ -357,7 +356,7 @@ header :focus-visible,canvas:focus-visible{outline-color:white}
       <button class="reset" type="button" disabled><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 5v6h6M4 11a8 8 0 1 1 1.8 6"/></svg>Reset</button>
     </div>
     <fieldset id="colors" disabled>
-      <legend>Body finish<span id="color-name" aria-hidden="true"></span></legend>
+      <legend>Body finish</legend>
       <div class="swatches">
         <label style="--color:#f8fafd"><input autocomplete="off" type="radio" name="color" value="#f8fafd" aria-label="White" checked><svg viewBox="0 0 50 50" aria-hidden="true">
             <use class="ring" href="#plectrum"/><use href="#plectrum" fill="var(--color)" stroke="#202349" stroke-opacity=".12" stroke-width="1"/>
