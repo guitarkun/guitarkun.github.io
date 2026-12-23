@@ -203,11 +203,39 @@
  const smoke=[];
  function cloud(i){
    if(smoke[i])return smoke[i];
-   const puff=document.createElement('canvas');puff.width=puff.height=192;
-   const c=puff.getContext('2d'),g=c.createRadialGradient(76,56,6,96,96,95);
-   g.addColorStop(0,'#fffef8');g.addColorStop(.46,i?'#fff8ef':'#ecf3ff');
-   g.addColorStop(.84,i?'#ded3e4':'#cbd5ec');g.addColorStop(.96,'#ada6cfcc');g.addColorStop(1,'#bfb6de00');
-   c.fillStyle=g;c.fillRect(0,0,192,192);
+   const puff=document.createElement('canvas'),n=144;
+   puff.width=puff.height=n;
+   const c=puff.getContext('2d'),frame=c.createImageData(n,n),rgba=frame.data;
+   // Warp the cloud boundary at several scales. Bake lighting from the
+   // density gradient once, then drift these translucent wisps apart.
+   const field=new Float32Array(4096);
+   let seed=833+i*551;
+   for(let k=0;k<field.length;k++){
+     seed=(Math.imul(seed,1664525)+1013904223)>>>0;
+     field[k]=seed/2147483648-1;
+   }
+   function noise(x,y){
+     const a=Math.floor(x),b=Math.floor(y),u=smooth(x-a),v=smooth(y-b);
+     const j=(a&63)+64*(b&63),k=(j+64)&4095;
+     return (1-v)*((1-u)*field[j]+u*field[(j+1)&4095])+v*((1-u)*field[k]+u*field[(k+1)&4095]);
+   }
+   const density=new Float32Array(n*n);
+   for(let y=0;y<n;y++)for(let x=0;x<n;x++){
+     const u=x/n*2-1,v=y/n*2-1;
+     const a=3.4*u+.72*noise(v*2,u*2),b=3.4*v+.74*noise(u*2+8,v*2);
+     const swirl=.26*noise(a,b)+.13*noise(2*a,2*b)+.07*noise(4*a,4*b)+.025*noise(8*a,8*b);
+     const r=Math.sqrt(u*u+v*v);
+     density[y*n+x]=(.75-r+swirl)*(1-smooth((r-.81)/.19));
+   }
+   for(let j=0;j<n*n;j++){
+     const k=j*4,d=density[j],lit=d-(density[j-6*n-3]||0);
+     const shade=unit(.47+lit*1.96+.23*d-.43*(j/(n*n)-.5));
+     rgba[k]=180+86*shade;
+     rgba[k+1]=179+77*shade;
+     rgba[k+2]=208+42*shade;
+     rgba[k+3]=249*smooth(d/.26);
+   }
+   c.putImageData(frame,0,0);
    return smoke[i]=puff;
  }
  function blast(t,points,rand){
@@ -239,7 +267,7 @@
      const u=j<17?(j%6)/6:rand()*1.5-.21;
      const a=rand()*tau,r=rand()*115+22;
      const dx=(nx-x)*u,dy=(ny-y)*u;
-     const size=(j<17?135:59)+rand()*62;
+     const size=(j<17?169:90)+rand()*72;
      const age=t-.045-.063*Math.max(u,0)-rand()*.069;
      const lift=128+rand()*194,life=.64+rand()*.35;
      if(age<=0||age>life)continue;
@@ -248,8 +276,10 @@
      const drift=grow+age*age*2.6;
      const px=x+dx*grow+Math.cos(a)*r*drift;
      const py=y+dy*grow+Math.sin(a)*r*drift-lift*age*age;
-     pen.globalAlpha=(1-fade)**1.5;
-     pen.drawImage(cloud(j%2),px-radius,py-radius,radius*2,radius*2);
+     pen.globalAlpha=.86*(1-fade)**1.65;
+     pen.save();pen.translate(px,py);pen.rotate(j*2.4+age*(j%2?1:-1));
+     pen.drawImage(cloud(j%3),-radius,-radius,radius*2,radius*2);
+     pen.restore();
    }
    for(let j=0;j<15;j++){
      const u=rand()*1.4-.21,px=x+(nx-x)*u+88*(rand()-.5);
@@ -273,9 +303,13 @@
    fx.width=Math.round(1300*scale);fx.height=Math.round(1125*scale);
    fx.hidden=false;
    pen.setTransform(scale,0,0,scale,150*scale,250*scale);
-   const seed=Math.floor(Math.random()*4294967296),start=performance.now();
+   const seed=Math.floor(Math.random()*4294967296);
    let revealed=false;
-   if(special){finish.apply(color,wood,from,0);render()}
+   if(special){
+     for(let j=0;j<3;j++)cloud(j);
+     finish.apply(color,wood,from,0);render();
+   }
+   const start=performance.now();
    function frame(now){
      const age=Math.max(0,(now-start)/1000);
      if(age>=1.48||reduced.matches||!draw){
