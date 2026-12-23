@@ -183,6 +183,30 @@ function framingFor(m,corners,bounds){
   }
   return framing;
 }
+// Match the projected triangles, including the cutaways and edge-on poses.
+// Only run at contact. The shader's perspective divisor is positive throughout
+// this model, so scaling each vector by its own depth preserves edge signs.
+function hitSurface(meshes,m,zoom,u,v){
+  const ax=zoom*1.76,ay=zoom*2.816;
+  for(const mesh of meshes){
+    const {xyz,idx,translation:[ox,oy,oz]}=mesh;
+    const xy=mesh.xy??=new Float32Array(xyz.length/3*2);
+    for(let i=0,j=0;i<xyz.length;i+=3){
+      const x=xyz[i]+ox,y=-xyz[i+2]-oz,z=xyz[i+1]+oy;
+      const w=1-.43*(m[2]*x+m[5]*y+m[8]*z);
+      xy[j++]=ax*(m[0]*x+m[3]*y+m[6]*z)-u*w;
+      xy[j++]=ay*(m[1]*x+m[4]*y+m[7]*z+.052)-v*w;
+    }
+    for(let i=0;i<idx.length;i+=3){
+      const a=idx[i]*2,b=idx[i+1]*2,c=idx[i+2]*2;
+      const ab=xy[a]*xy[b+1]-xy[b]*xy[a+1];
+      const bc=xy[b]*xy[c+1]-xy[c]*xy[b+1];
+      const ca=xy[c]*xy[a+1]-xy[a]*xy[c+1];
+      if((ab>=0&&bc>=0&&ca>=0||ab<=0&&bc<=0&&ca<=0)&&ab+bc+ca!==0)return true;
+    }
+  }
+  return false;
+}
 async function openModel(canvas,source) {
   const gl=canvas.getContext('webgl',{antialias:true,alpha:true,premultipliedAlpha:true});
   if(!gl) throw Error('WebGL unavailable');
@@ -246,7 +270,11 @@ async function openModel(canvas,source) {
     }
     return buffers.get(id);
   }
-  const list=[],slices=new Map();
+  const list=[],slices=new Map(),surfaces=[];
+  function array(id,Type){
+    const acc=asset.accessors[id];
+    return new Type(binary,bytes(acc.bufferView).byteOffset+(acc.byteOffset||0),acc.count*(acc.type==='VEC3'?3:1));
+  }
   function bound(id,translation){
     const acc=asset.accessors[id],view=bytes(acc.bufferView);
     const xyz=new Float32Array(binary,view.byteOffset+(acc.byteOffset||0),acc.count*3);
@@ -265,6 +293,8 @@ async function openModel(canvas,source) {
     const translation=origin.map((v,i)=>v+(node.translation?.[i]||0));
     if(node.mesh!==undefined)for(const prim of asset.meshes[node.mesh].primitives){
       const attrs=prim.attributes;
+      const indexType=asset.accessors[prim.indices].componentType===5125?Uint32Array:Uint16Array;
+      surfaces.push({xyz:array(attrs.POSITION,Float32Array),idx:array(prim.indices,indexType),translation});
       if(!buffers.has(attrs.POSITION))bound(attrs.POSITION,translation);
       const fields=[attrs.POSITION,attrs.NORMAL,attrs.TEXCOORD_0].map(id=>id===undefined?null:buffer(id));
       const mat=asset.materials[prim.material],material=mat.pbrMetallicRoughness;
@@ -334,6 +364,12 @@ async function openModel(canvas,source) {
   const onSky=()=>{if(lastPose&&source?.coating?.weights[1])render(lastPose)};
   sky?.addEventListener('load',onSky);
   canvas.addEventListener('webglcontextlost',()=>sky?.removeEventListener('load',onSky),{once:true});
+  render.hit=(x,y)=>{
+    if(!lastPose)return false;
+    const rect=canvas.getBoundingClientRect(),matrix=poseMatrix(lastPose);
+    return hitSurface(surfaces,matrix,framingFor(matrix,corners),
+      2*(x-rect.left)/rect.width-1,1-2*(y-rect.top)/rect.height);
+  };
   render.project=(pose,bounds)=>framingFor(poseMatrix(pose),corners,bounds);
   return render;
 }

@@ -214,12 +214,9 @@ const ToneRig=(()=>{
     });
     return runtime;
   }
-  window.addEventListener('load',()=>{
-    if(on){
-      loadRuntime().catch(()=>{});
-      loadModel('low').catch(()=>{});
-    }
-  },{once:true});
+  function preload(){
+    return on?[loadRuntime(),loadModel('low')]:[];
+  }
   async function start(){
     report(english?'Loading AZ_CleanOD…':'AZ_CleanOD を読み込み中…');
     try{
@@ -270,7 +267,7 @@ const ToneRig=(()=>{
   brand.addEventListener('click',()=>{if(panel.hidden&&++taps===10)open(true)});
   close.onclick=()=>open(false);
   document.addEventListener('keydown',e=>{if(!panel.hidden&&e.key==='Escape')open(false)});
-  return {attach,ready};
+  return {attach,ready,preload};
 })();
 
 ;
@@ -281,7 +278,7 @@ const stage=document.querySelector('#stage'),shade=document.querySelector('#shad
 const play=document.querySelector('#play'),sound=document.querySelector('#sound');
 const reduced=matchMedia('(prefers-reduced-motion: reduce)'),tall=matchMedia('(max-aspect-ratio:4/5)');
 let draw=null,tx=0,ty=0,x=0,y=0,time=0,prev=0,hit=-10;
-const stagePage=document.querySelector('main'),pick=document.querySelector('#pick');
+const pick=document.querySelector('#pick');
 
 // Use the signed arc of the same gesture for both the 3D pose and the
 // speaker, including vertical and diagonal flicks and their inertial tail.
@@ -473,12 +470,37 @@ const pluck=(()=>{
   const voices=new Map(),takes=new Map();
   const load=(priority='high')=>fetch('strat.json',{priority}).then(r=>{if(!r.ok)throw Error('Audio unavailable');return r.json()});
   let raw,postAmp,primedAt,pendingTap;
-  // Give the scene the first round of bandwidth. An early gesture starts
-  // preparation synchronously, without waiting for the load event.
-  window.addEventListener('load',()=>{
-    if(active){preloadImpact();preloadBand()}
-    if(active && !ready && !bank)raw=load('low').catch(()=>null);
-  },{once:true});
+  // Show actual completed jobs, not an animation timed to a guessed load speed.
+  const indicator=document.querySelector('#audio-load'),meter=indicator.querySelector('progress');
+  const work=new Set();
+  let jobs=0;
+  function progress(){
+    indicator.hidden=!active||work.size===0;
+    meter.max=jobs+1;
+    meter.value=jobs+1-work.size;
+  }
+  function track(task){
+    if(work.has(task))return task;
+    if(!work.size)jobs=0;
+    jobs++;work.add(task);progress();
+    const done=()=>{work.delete(task);progress()};
+    task.then(done,done);
+    return task;
+  }
+  function preloadAudio(){
+    // Decode PCM off the live output graph where supported. Leave the actual
+    // playback context and silent amp warm-up for the first user gesture.
+    let offline;
+    try{if(window.OfflineAudioContext)offline=new window.OfflineAudioContext(2,1,48000)}catch{}
+    raw=track(load('low')).catch(()=>null);
+    track(preloadBand());
+    for(const task of ToneRig.preload?.()||[])track(task);
+    if(offline){
+      track(prepareBank(offline));
+      track(prepareBand(offline));
+    }
+  }
+  window.addEventListener('load',()=>{if(active)preloadImpact()},{once:true});
   // 8 bars at 125 BPM, half-time backbeat. Chords advance even through rests.
   // Four sounding strings per voicing, ordered from low to high.
   // x8688x, 6x654x, 3x333x, x3232x, x6878x
@@ -488,15 +510,15 @@ const pluck=(()=>{
   const bar=4*60/125,period=bar*bars.length;
   let bandData,decodedBand,bandBus,session,lastStroke=-Infinity,up=false;
   function preloadBand(){
-    return bandData??=fetch('city-8.mp3',{priority:'low'}).then(r=>{
+    return bandData??=fetch('city-8.mp3?v=brush1',{priority:'low'}).then(r=>{
       if(!r.ok)throw Error('Backing unavailable');
       return r.arrayBuffer();
     }).catch(()=>{bandData=null;return null});
   }
-  function prepareBand(){
+  function prepareBand(context=ctx){
     return decodedBand??=preloadBand().then(bytes=>{
       if(!bytes)throw Error('Backing unavailable');
-      return ctx.decodeAudioData(bytes);
+      return context.decodeAudioData(bytes);
     }).catch(err=>{
       bandData=decodedBand=null;
       console.warn('伴奏を読み込めませんでした',err);
@@ -541,7 +563,10 @@ const pluck=(()=>{
     const dt=at-lastStroke;
     up=dt<.34&&!up;
     lastStroke=at;
-    const chord=bars[Math.floor((at-start)/bar+1e-7)%bars.length];
+    // A slightly anticipated downbeat should already use its destination
+    // chord. This window is shorter than a 16th (120 ms); never delay a pick.
+    const lead=.070;
+    const chord=bars[Math.max(0,Math.floor((at-start+lead)/bar+1e-7))%bars.length];
     const count=up?3:4,spacing=up?.007:dt<.18?.007:.010;
     const sustain=up?.205:dt<.18?.24:.42;
     // Lift the fretting hand just before the next pick attack.
@@ -572,10 +597,10 @@ const pluck=(()=>{
     const buffer=await context.decodeAudioData(bytes.buffer);
     return {buffer,offset:pickStart(buffer)};
   }
-  async function prepare(){
+  async function prepare(context){
     const source=(await raw)||await load();
     const all=await Promise.all(Object.entries(source).map(async ([pitch,{wire,data}])=>({
-      root:Number(pitch),wire,...await decodeTake(data,ctx)
+      root:Number(pitch),wire,...await decodeTake(data,context)
     })));
     const map=new Map();
     for(const base of all){
@@ -614,8 +639,8 @@ const pluck=(()=>{
     echo.delayTime.value=echoSeconds;send.gain.value=.13;tone.type='lowpass';tone.frequency.value=4200;
     guitarLevel.connect(send).connect(echo).connect(tone).connect(mix);
   }
-  function prepareBank(){
-    return ready??=prepare().catch(err=>{ready=null;throw err});
+  function prepareBank(context=ctx){
+    return ready??=prepare(context).catch(err=>{ready=null;raw=null;throw err});
   }
   function primeAmp(){
     if(primedAt!==undefined)return;
@@ -665,7 +690,7 @@ const pluck=(()=>{
     ringingUntil=Math.max(ringingUntil,end+echoSeconds);
   }
   function status(on){
-    active=on;
+    active=on;progress();
     if(!on){
       stopBand();live=false;ringingUntil=0;rotary?.reset();
       for(const src of impacts)src.stop();
@@ -684,13 +709,13 @@ const pluck=(()=>{
   async function enable(token){
     if(!ctx)connect();
     const resumed=ctx.resume();
-    prepareBand();
+    track(prepareBand());
     prepareImpact();
     if(active)master.gain.setTargetAtTime(.84,ctx.currentTime,.005);
     const output=Promise.all([resumed,ToneRig.ready(),rotary.ready]).then(()=>{
       if(token===generation&&active)primeAmp();
     });
-    await Promise.all([output,prepareBank()]);
+    await Promise.all([track(output),track(prepareBank())]);
     if(token!==generation||!active)return false;
     live=true;
     return true;
@@ -733,8 +758,8 @@ const pluck=(()=>{
     try{
       if(!ctx)connect();
       prepareImpact();
-      prepareBand();
-      prepareBank().catch(()=>{}); // enable() retries on release
+      track(prepareBand());
+      track(prepareBank()); // enable() retries on release
     }catch(err){fail(generation,err)}
   });
   window.addEventListener('pointerup',e=>{
@@ -837,6 +862,7 @@ const pluck=(()=>{
   };
   trigger.update=()=>{if(live)rotary.update()};
   trigger.preview=()=>startSound(true);
+  preloadAudio();
   return trigger;
 })();
 
@@ -1134,26 +1160,40 @@ window.screen?.orientation?.addEventListener?.('change',recenter);
 watchTilt();
 function stroke(){if(orbit)orbit.until=0;hit=time;pluck()}
 // A press on the model may turn into a drag, so only confirm that one on click.
-play.addEventListener('click',stroke);
-function openStage(e){
-  return !e.defaultPrevented&&!e.target.closest('button,a,nav,h1');
-}
-stagePage.addEventListener('pointerdown',e=>{
-  if(e.button===0&&e.isPrimary&&openStage(e))stroke();
+// Use the pose at contact, before the guitar has turned toward the pointer.
+let struck=false;
+play.addEventListener('pointerdown',e=>{
+  if(!e.isPrimary||e.button!==0)return;
+  if(draw?.hit){
+    struck=draw.hit(e.clientX,e.clientY);
+  }else if(!still.hidden&&still.naturalWidth){
+    const box=still.getBoundingClientRect();
+    const px=(e.clientX-box.left)*still.naturalWidth/box.width;
+    const py=(e.clientY-box.top)*still.naturalHeight/box.height;
+    const mask=document.createElement('canvas');
+    mask.width=mask.height=1;
+    const pen=mask.getContext('2d');
+    pen.drawImage(still,px,py,1,1,0,0,1,1);
+    struck=pen.getImageData(0,0,1,1).data[3]>12;
+  }else struck=!!draw;
 });
+play.addEventListener('click',e=>{if(!e.detail||struck)stroke();struck=false});
 pick.addEventListener('pointerdown',e=>{
   if(e.button===0)stroke();
 });
 // Keep non-pointer activation (keyboard and assistive tech) without doubling taps.
 pick.addEventListener('click',e=>{if(e.detail===0)stroke()});
-stagePage.addEventListener('click',e=>{
-  if(!e.detail&&openStage(e))stroke();
+function clearPick(){pick.classList?.remove('pressed')}
+window.addEventListener('keyup',e=>{
+  if(e.code==='KeyV'||e.key==='v'||e.key==='V')clearPick();
 });
+window.addEventListener('blur',clearPick);
 window.addEventListener('keydown',e=>{
   if(e.defaultPrevented||e.repeat||e.isComposing||e.ctrlKey||e.metaKey||e.altKey)return;
   if(e.code!=='KeyV'&&e.key!=='v'&&e.key!=='V')return;
   if(e.target?.isContentEditable||e.target?.closest?.('input,textarea,select,[role="textbox"]'))return;
   e.preventDefault();
+  pick.classList?.add('pressed');
   stroke();
 });
 document.querySelectorAll('nav a').forEach((link,i)=>{

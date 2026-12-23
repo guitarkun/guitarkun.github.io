@@ -66,12 +66,9 @@ const ToneRig=(()=>{
     });
     return runtime;
   }
-  window.addEventListener('load',()=>{
-    if(on){
-      loadRuntime().catch(()=>{});
-      loadModel('low').catch(()=>{});
-    }
-  },{once:true});
+  function preload(){
+    return on?[loadRuntime(),loadModel('low')]:[];
+  }
   async function start(){
     report(english?'Loading AZ_CleanOD…':'AZ_CleanOD を読み込み中…');
     try{
@@ -122,5 +119,5 @@ const ToneRig=(()=>{
   brand.addEventListener('click',()=>{if(panel.hidden&&++taps===10)open(true)});
   close.onclick=()=>open(false);
   document.addEventListener('keydown',e=>{if(!panel.hidden&&e.key==='Escape')open(false)});
-  return {attach,ready};
+  return {attach,ready,preload};
 })();
