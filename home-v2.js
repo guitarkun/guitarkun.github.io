@@ -281,7 +281,7 @@ const stage=document.querySelector('#stage'),shade=document.querySelector('#shad
 const play=document.querySelector('#play'),sound=document.querySelector('#sound');
 const reduced=matchMedia('(prefers-reduced-motion: reduce)'),tall=matchMedia('(max-aspect-ratio:4/5)');
 let draw=null,tx=0,ty=0,x=0,y=0,time=0,prev=0,hit=-10;
-let note=0;
+const stagePage=document.querySelector('main');
 
 // Use the signed arc of the same gesture for both the 3D pose and the
 // speaker, including vertical and diagonal flicks and their inertial tail.
@@ -476,9 +476,85 @@ const pluck=(()=>{
   // Give the scene the first round of bandwidth. An early gesture starts
   // preparation synchronously, without waiting for the load event.
   window.addEventListener('load',()=>{
-    if(active)preloadImpact();
+    if(active){preloadImpact();preloadBand()}
     if(active && !ready && !bank)raw=load('low').catch(()=>null);
   },{once:true});
+  // 8 bars at 125 BPM, half-time backbeat. Chords advance even through rests.
+  // Four sounding strings per voicing, ordered from low to high.
+  // x8688x, 6x654x, 3x333x, x3232x, x6878x
+  const fm9=[53,56,63,67],abBb=[46,56,60,63],gm7=[43,53,58,62];
+  const c7b9=[48,52,58,61],ebMaj7=[51,58,62,67];
+  const bars=[fm9,abBb,gm7,c7b9,fm9,abBb,ebMaj7,c7b9];
+  const bar=4*60/125,period=bar*bars.length;
+  let bandData,decodedBand,bandBus,session,lastStroke=-Infinity,up=false;
+  function preloadBand(){
+    return bandData??=fetch('city-8.mp3',{priority:'low'}).then(r=>{
+      if(!r.ok)throw Error('Backing unavailable');
+      return r.arrayBuffer();
+    }).catch(()=>{bandData=null;return null});
+  }
+  function prepareBand(){
+    return decodedBand??=preloadBand().then(bytes=>{
+      if(!bytes)throw Error('Backing unavailable');
+      return ctx.decodeAudioData(bytes);
+    }).catch(err=>{
+      bandData=decodedBand=null;
+      console.warn('伴奏を読み込めませんでした',err);
+      return null;
+    });
+  }
+  function groove(at){
+    const take=session??={start:at};
+    if(!take.loading&&!take.source){
+      take.loading=true;
+      prepareBand().then(buffer=>{
+        take.loading=false;
+        if(session!==take||!buffer)return;
+        const track=ctx.createBufferSource(),level=ctx.createGain();
+        // Some MP3 decoders retain encoder delay and the trailing frame.
+        const pad=buffer.duration>period+.02?1105/48000:0;
+        const length=Math.min(period,buffer.duration-pad);
+        const when=Math.max(take.start,ctx.currentTime);
+        track.buffer=buffer;track.loop=true;
+        track.loopStart=pad;track.loopEnd=pad+length;
+        track.playbackRate.value=length/period;
+        track.connect(level).connect(bandBus);
+        level.gain.setValueAtTime(0,when);
+        level.gain.linearRampToValueAtTime(1,when+.006);
+        track.onended=()=>{track.disconnect();level.disconnect()};
+        // Loading the backing never blocks a strum. Join at the correct beat.
+        track.start(when,pad+((when-take.start)%period)*length/period);
+        take.source=track;take.level=level;
+      });
+    }
+    return take.start;
+  }
+  function stopBand(){
+    if(session?.source){
+      session.level.gain.setTargetAtTime(0,ctx.currentTime,.006);
+      session.source.stop(ctx.currentTime+.034);
+    }
+    session=null;lastStroke=-Infinity;
+  }
+  function strum(at){
+    const start=groove(at);
+    const dt=at-lastStroke;
+    up=dt<.34&&!up;
+    lastStroke=at;
+    const chord=bars[Math.floor((at-start)/bar+1e-7)%bars.length];
+    const count=up?3:4,spacing=up?.007:dt<.18?.007:.010;
+    const sustain=up?.205:dt<.18?.24:.42;
+    // Lift the fretting hand just before the next pick attack.
+    for(const v of voices.values())damp(v,at-.004);
+    voices.clear();
+    for(let i=0;i<count;i++){
+      const wire=up?i:3-i;
+      const accent=up?[.86,1,.88][i]:[.82,1,.96,.87][i];
+      const pitch=chord[3-wire];
+      playNote(pitch,at+spacing*i,(up?.29:.35)*accent,wire,sustain-spacing*i);
+    }
+    hit=time;
+  }
   function pickStart(buffer) {
     const pcm=buffer.getChannelData(0),rate=buffer.sampleRate;
     const window=Math.max(1,Math.round(rate*.002));
@@ -507,6 +583,14 @@ const pluck=(()=>{
       group.sort((a,b)=>Math.abs(a.root-base.root)-Math.abs(b.root-base.root));
       map.set(base.root,group);
     }
+    for(const chord of new Set(bars)){
+      chord.forEach((pitch,i)=>{
+        const wire=3-i;
+        const near=all.slice().sort((a,b)=>Math.abs(a.root-pitch)-Math.abs(b.root-pitch));
+        if(!near.length)throw Error('Missing guitar samples');
+        map.set(wire+':'+pitch,near.filter(t=>Math.abs(t.root-pitch)<=Math.max(1,Math.abs(near[0].root-pitch))));
+      });
+    }
     bank=map;raw=null;
   }
   function connect(){
@@ -519,14 +603,16 @@ const pluck=(()=>{
     postAmp=ctx.createGain();postAmp.gain.value=0;
     ToneRig.attach(ctx,bus,postAmp);
     const mix=ctx.createGain();
-    postAmp.connect(mix);
+    const guitarLevel=ctx.createGain();guitarLevel.gain.value=.63;
+    postAmp.connect(guitarLevel).connect(mix);
     streetBus=ctx.createGain();
     rotary=attachRotary(ctx,mix,streetBus);
     followDepth=attachStreet(ctx,streetBus,limiter);
+    bandBus=ctx.createGain();bandBus.gain.value=.98;bandBus.connect(limiter);
     limiter.connect(master).connect(ctx.destination);
     const echo=ctx.createDelay(),send=ctx.createGain(),tone=ctx.createBiquadFilter();
     echo.delayTime.value=echoSeconds;send.gain.value=.13;tone.type='lowpass';tone.frequency.value=4200;
-    postAmp.connect(send).connect(echo).connect(tone).connect(mix);
+    guitarLevel.connect(send).connect(echo).connect(tone).connect(mix);
   }
   function prepareBank(){
     return ready??=prepare().catch(err=>{ready=null;throw err});
@@ -550,18 +636,20 @@ const pluck=(()=>{
     v.gate.gain.linearRampToValueAtTime(0,t+.018);
     v.source.stop(t+.019);
   }
-  function playNote(midi,at,level){
-    const group=bank.get(midi);
+  function playNote(midi,at,level,string,durationLimit=1.65){
+    const key=string===undefined?midi:string+':'+midi;
+    const group=bank.get(key);
     if(!group)return;
-    const index=takes.get(midi)||0;
-    const {wire,buffer,offset,root}=group[index];
-    takes.set(midi,(index+1)%group.length);
+    const index=takes.get(key)||0;
+    const {wire:recorded,buffer,offset,root}=group[index];
+    const wire=string??recorded;
+    takes.set(key,(index+1)%group.length);
     if(voices.has(wire))damp(voices.get(wire),at);
     const source=ctx.createBufferSource(),env=ctx.createGain(),gate=ctx.createGain();
     source.buffer=buffer;
     const speed=2**((midi-root)/12);
     source.playbackRate.value=speed;
-    const duration=Math.min(1.65,(buffer.duration-offset)/speed),end=at+duration;
+    const duration=Math.min(durationLimit,(buffer.duration-offset)/speed),end=at+duration;
     env.gain.setValueAtTime(0,at);
     env.gain.linearRampToValueAtTime(level,at+.0008);
     env.gain.setValueAtTime(level,end-Math.min(.085,duration*.22));
@@ -579,14 +667,14 @@ const pluck=(()=>{
   function status(on){
     active=on;
     if(!on){
-      live=false;ringingUntil=0;rotary?.reset();
+      stopBand();live=false;ringingUntil=0;rotary?.reset();
       for(const src of impacts)src.stop();
       impacts.clear();
     }
     sound.setAttribute('aria-pressed',String(on));
     const label=document.documentElement.lang==='en'
-      ? (on?'Turn guitar sound off':'Turn guitar sound on')
-      : (on?'ギターの音をオフにする':'ギターの音をオンにする');
+      ? (on?'Turn sound off':'Turn sound on')
+      : (on?'サウンドをオフにする':'サウンドをオンにする');
     sound.setAttribute('aria-label',label);
     sound.querySelector('b').textContent=on?'ON':'OFF';
 
@@ -596,6 +684,7 @@ const pluck=(()=>{
   async function enable(token){
     if(!ctx)connect();
     const resumed=ctx.resume();
+    prepareBand();
     prepareImpact();
     if(active)master.gain.setTargetAtTime(.84,ctx.currentTime,.005);
     const output=Promise.all([resumed,ToneRig.ready(),rotary.ready]).then(()=>{
@@ -624,12 +713,11 @@ const pluck=(()=>{
       status(true);
       if(!await enable(token))return;
       if(flight)followDepth(flight);
-      if(preview){
-        for(const voice of voices.values())damp(voice,ctx.currentTime);
-        voices.clear();
-        takes.clear();
-      }
-      const t=Math.max(primedAt,ctx.currentTime+(preview?.024:.012));
+      if(!preview){groove(Math.max(primedAt,ctx.currentTime+.009));return}
+      for(const voice of voices.values())damp(voice,ctx.currentTime);
+      voices.clear();
+      takes.clear();
+      const t=Math.max(primedAt,ctx.currentTime+.024);
       [48,55,59,64].forEach((midi,i)=>playNote(midi,t+i*.052,.151*3.6));
       hit=time;
     }catch(err){
@@ -640,11 +728,13 @@ const pluck=(()=>{
   sound.addEventListener('click',()=>startSound(false));
   // Start decoding on contact. Touch browsers can still require the
   // release/click event for resume(), so don't wait on a pointerdown unlock.
-  play.addEventListener('pointerdown',e=>{
+  stagePage.addEventListener('pointerdown',e=>{
+    if(e.target!==play&&e.target.closest('button,a,nav,h1'))return;
     if(!active||!e.isPrimary||e.button!==0||live)return;
     try{
       if(!ctx)connect();
       prepareImpact();
+      prepareBand();
       prepareBank().catch(()=>{}); // enable() retries on release
     }catch(err){fail(generation,err)}
   });
@@ -653,8 +743,19 @@ const pluck=(()=>{
     const token=generation;
     enable(token).catch(err=>fail(token,err));
   });
-  const trigger=async midi=>{
-    if(!active||pendingTap===generation)return;
+  function leave(){
+    generation++;
+    stopBand();
+    if(ctx){
+      master.gain.setTargetAtTime(0,ctx.currentTime,.006);
+      for(const v of voices.values())damp(v,ctx.currentTime);
+      voices.clear();live=false;ringingUntil=0;rotary.reset();
+    }
+  }
+  document.addEventListener('visibilitychange',()=>{if(document.hidden)leave()});
+  window.addEventListener('pagehide',leave);
+  const trigger=async()=>{
+    if(!active||document.hidden||pendingTap===generation)return;
     const token=generation;
     pendingTap=token;
     try{
@@ -662,16 +763,10 @@ const pluck=(()=>{
         if(!await enable(token))return;
       }
       if(token!==generation||!active)return;
-      // Several taps during a cold load used to fire on the same sample.
-      // Admit just the first one until the output has opened.
-      if(ctx.currentTime<primedAt && ringingUntil>=primedAt)return;
-      const pitch=midi??[52,59,64,66,68,71,68,64][note++%8];
-      playNote(pitch,Math.max(primedAt,ctx.currentTime+.009),.21*3.6);
+      if(ctx.currentTime<primedAt&&lastStroke>=primedAt)return;
+      strum(Math.max(primedAt,ctx.currentTime+.006));
     }catch(err){fail(token,err)}
     finally{if(pendingTap===token)pendingTap=undefined}
-  };
-  trigger.hover=midi=>{
-    if(live&&ctx.state==='running')trigger(midi);
   };
   // The impact joins the guitar after the amp, musical echo and rotary.
   let impactData,impactBuffer,decoding,streetBus,followDepth;
@@ -1038,9 +1133,12 @@ window.addEventListener('blur',recenter);
 document.addEventListener('visibilitychange',recenter);
 window.screen?.orientation?.addEventListener?.('change',recenter);
 watchTilt();
-play.addEventListener('click',()=>{if(orbit)orbit.until=0;hit=time;pluck()});
+function stroke(){if(orbit)orbit.until=0;hit=time;pluck()}
+play.addEventListener('click',stroke);
+stagePage.addEventListener('click',e=>{
+  if(!e.defaultPrevented&&!e.target.closest('button,a,nav,h1'))stroke();
+});
 document.querySelectorAll('nav a').forEach((link,i)=>{
-  link.addEventListener('pointerenter',e=>{if(e.pointerType==='mouse')pluck.hover([52,59,64,68][i])});
   link.addEventListener('focus',()=>{if(link.matches(':focus-visible')){tx=(i-1.5)*.47;ty=-.84}});
   link.addEventListener('blur',center);
 });
@@ -1055,7 +1153,7 @@ function frame(now){
   x+=(tx-x)*smoothing;y+=(ty-y)*smoothing;
   const calm=reduced.matches;
   const age=time-hit;
-  const jump=age<.63?Math.pow(Math.sin(Math.PI*age/.63),2):0;
+  const jump=age<.26?Math.sin(Math.PI*age/.26)*Math.exp(-age*5):0;
   const wave=calm?0:Math.sin(time*1.48);
   const yaw=.13+x*(calm?.16:.54);
   const pitch=-.11+y*(calm?.1:.38);
