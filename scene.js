@@ -328,7 +328,7 @@ const pluck=(()=>{
     const chord=bars[Math.max(0,Math.floor((at-start+lead)/bar+1e-7))%bars.length];
     const count=up?3:4;
     const spacing=muted?(up?.006:.007):up?.007:dt<.18?.007:.010;
-    // All strings of an uninterrupted strum release together one beat after contact.
+    // All strings of an uninterrupted strum release together two beats after contact.
     // Lift the fretting hand just before the next pick attack.
     for(const v of voices.values())damp(v,at-.004);
     voices.clear();
@@ -338,7 +338,7 @@ const pluck=(()=>{
       const accent=up?[.86,1,.88][i]:[.82,1,.96,.87][i];
       const pitch=chord[3-wire];
       // A left-hand mute lets the pick pass each string, then chokes its pitch.
-      const length=muted?(up?.035:.043):beat-spacing*i;
+      const length=muted?(up?.035:.043):2*beat-spacing*i;
       const level=muted?(up?.235:.28):up?.29:.35;
       playNote(pitch,at+spacing*i,level*accent,wire,length,muted);
     }
