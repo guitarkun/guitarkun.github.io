@@ -40,6 +40,67 @@
  });
  const panel=get('.panel'),undo=get('#undo'),colorName=get('#color-name');
  const reduced=matchMedia('(prefers-reduced-motion: reduce)');
+ // Fetch only in the studio. Unlock audio on a real change and schedule on
+ // the audio clock, without waiting for a frame to cross the impact time.
+ const cues=(()=>{
+   const Context=window.AudioContext||window.webkitAudioContext;
+   let context,output,voice,serial=0;
+   function clip(url,attack,multiplier){
+     const bytes=Context&&fetch(url,{priority:'low'}).then(r=>{
+       if(!r.ok)throw Error(url);
+       return r.arrayBuffer();
+     }).catch(()=>null);
+     let decoded;
+     return {attack,multiplier,buffer(){
+       return decoded??=bytes.then(data=>data&&context.decodeAudioData(data));
+     }};
+   }
+   const splat=clip('paint-splat.mp3',.010,2),pop=clip('transform-pop.mp3',.030,1);
+   function stop(){
+     serial++;
+     if(!voice)return;
+     const {source,gain}=voice;
+     voice=null;
+     const now=context.currentTime;
+     gain.gain.setTargetAtTime(0,now,.003);
+     source.stop(now+.014);
+   }
+   async function play(special,due){
+     stop();
+     if(muted||!Context||document.hidden)return;
+     const token=serial,clip=special?pop:splat;
+     try{
+       if(!context){
+         context=new Context({latencyHint:'interactive'});
+         output=soundOutput.guard(context,matchMedia('(pointer: coarse)').matches);
+         const master=context.createGain();
+         master.gain.value=soundOutput.master;
+         output.connect(master).connect(context.destination);
+       }
+       const [buffer]=await Promise.all([clip.buffer(),context.resume()]);
+       if(!buffer||token!==serial||muted||document.hidden)return;
+       const now=performance.now();
+       if(now>due+100)return; // Don't replay a stale cue after slow loading.
+       const clock=context.currentTime,stamp=context.getOutputTimestamp?.();
+       const measured=stamp?.performanceTime?stamp.performanceTime+1000*(clock-stamp.contextTime)-now:0;
+       const latency=measured>0&&measured<250?measured/1000:(context.baseLatency||0)+(context.outputLatency||0);
+       const lead=(due-now)/1000-Math.max(0,latency-.008)-clip.attack;
+       const source=context.createBufferSource(),gain=context.createGain();
+       source.buffer=buffer;
+       gain.gain.value=soundOutput.impact*clip.multiplier;
+       source.connect(gain).connect(output);
+       source.onended=()=>{
+         if(voice?.source===source)voice=null;
+         source.disconnect();gain.disconnect();
+       };
+       source.start(clock+Math.max(0,lead),Math.min(Math.max(0,-lead),clip.attack*.75));
+       voice={source,gain};
+     }catch(err){console.warn('Outfit sound unavailable',err)}
+   }
+   return {play,stop};
+ })();
+ let muted=false;
+ document.addEventListener('visibilitychange',()=>{if(document.hidden)cues.stop()});
  const historyStack=[];
  let feedback,paintFrame=0;
  function clearURL(){
@@ -111,6 +172,7 @@
  const smooth=x=>unit(x)**2*(3-2*unit(x));
  const tau=Math.PI*2;
  function stopEffect(){
+   cues.stop();
    cancelAnimationFrame(paintFrame);paintFrame=0;
    if(source?.coating)source.coating.wash=null;
    canvas.style.opacity='';canvas.style.transform='';
@@ -296,9 +358,13 @@
    pen.globalAlpha=1;
  }
  function paint(from){
-   if(!from||!draw||!pen||!draw.splashPoints||reduced.matches){render();return}
+   if(!from){render();return}
+   const special=!color.startsWith('#'),contact=special?.09:.145;
+   if(!draw||!pen||!draw.splashPoints||reduced.matches){
+     cues.play(special,performance.now());render();return;
+   }
    spin.stop();
-   const points=draw.splashPoints(pose),special=!color.startsWith('#');
+   const points=draw.splashPoints(pose);
    const scale=Math.min(1.5,Math.max(.5,canvas.clientWidth*(devicePixelRatio||1)/1000));
    fx.width=Math.round(1300*scale);fx.height=Math.round(1125*scale);
    fx.hidden=false;
@@ -310,6 +376,7 @@
      finish.apply(color,wood,from,0);render();
    }
    const start=performance.now();
+   cues.play(special,start+1000*contact);
    function frame(now){
      const age=Math.max(0,(now-start)/1000);
      if(age>=1.48||reduced.matches||!draw){
@@ -319,7 +386,7 @@
      const rand=()=>(state=(Math.imul(1664525,state)+1013904223)>>>0)/4294967296;
      pen.clearRect(-151,-251,1302,1127);
      if(special){
-       const t=age-.09;
+       const t=age-contact;
        blast(t,points,rand);
        if(t<.23){
          const squash=.055*smooth(age/.09);
@@ -331,7 +398,7 @@
          canvas.style.transform='scale('+(1-.13*(1-ease((t-.29)/.36))+.029*Math.sin(Math.PI*unit((t-.36)/.42)))+')';
        }
      }else{
-       const t=age-.145;
+       const t=age-contact;
        paintBurst(t,points,color,rand);
        if(!revealed){
          source.coating.wash=t<.51?{from,radius:.0001+.49*smooth(t/.51)}:null;
@@ -447,7 +514,9 @@
      link.href=originalFile;link.download=originalFile;link.removeAttribute('aria-disabled');
    }
  }
- const saveFinish=connectFinish('studio',()=>({color,wood}),(nextColor,nextWood)=>{
+ const saveFinish=connectFinish('studio',()=>({color,wood,muted}),(nextColor,nextWood,silent)=>{
+   muted=silent;
+   cues.stop();
    historyStack.length=0;
    update(nextColor,nextWood,'restore');
  });

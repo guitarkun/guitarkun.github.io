@@ -178,7 +178,7 @@ function connectFinish(page,read,restore){
         look=last;
       }
     }catch{}
-    restore(look.color,look.wood);
+    restore(look.color,look.wood,look.muted===true);
     save();
     if(look.page && look.page!==page) enter(look);
   }

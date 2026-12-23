@@ -452,34 +452,12 @@ const pluck=(()=>{
     }
     bank=map;raw=null;
   }
-  function outputGuard(){
-    if(fastTouch&&ctx.createWaveShaper){
-      // A native, memoryless soft knee avoids the compressor's look-ahead.
-      // Leave ordinary peaks linear and compensate the full-scale reduction.
-      const guard=ctx.createWaveShaper(),curve=new Float32Array(4097);
-      const knee=10**(-4/20),span=.20;
-      const bend=x=>x<=knee?x:knee+span*Math.tanh((x-knee)/span);
-      const makeup=bend(1)**(-.6);
-      for(let i=0;i<=2048;i++){
-        const y=bend(i/2048)*makeup;
-        curve[2048+i]=y;
-        curve[2048-i]=-y;
-      }
-      guard.curve=curve;
-      guard.oversample='none';
-      return guard;
-    }
-    const limiter=ctx.createDynamicsCompressor();
-    limiter.threshold.value=-4;limiter.knee.value=3;limiter.ratio.value=8;
-    limiter.attack.value=.003;limiter.release.value=.12;
-    return limiter;
-  }
   function connect(){
     fastTouch=touchScreen.matches;
     ctx=new (window.AudioContext||window.webkitAudioContext)({latencyHint:'interactive'});
     warmScrapes(ctx);
     bus=ctx.createBiquadFilter();bus.type='highpass';bus.frequency.value=24;bus.Q.value=.707;
-    const limiter=outputGuard();
+    const limiter=soundOutput.guard(ctx,fastTouch);
     master=ctx.createGain();master.gain.value=0;
     postAmp=ctx.createGain();postAmp.gain.value=0;
     ToneRig.attach(ctx,bus,postAmp);
@@ -574,7 +552,7 @@ const pluck=(()=>{
     const resumed=ctx.resume();
     track(prepareBand());
     prepareImpact();
-    if(active)master.gain.setTargetAtTime(.84,ctx.currentTime,.005);
+    if(active)master.gain.setTargetAtTime(soundOutput.master,ctx.currentTime,.005);
     const output=Promise.all([resumed,ToneRig.ready(),rotary.ready]).then(()=>{
       if(token===generation&&active)primeAmp();
     });
@@ -709,7 +687,7 @@ const pluck=(()=>{
         if(due<performance.now()-35)continue;
         const src=ctx.createBufferSource(),volume=ctx.createGain();
         src.buffer=impactBuffer;
-        volume.gain.value=.37*force*10**(6/20); // +6 dB before direct and reflected paths
+        volume.gain.value=soundOutput.impact*force;
         src.connect(volume).connect(streetBus);
         impacts.add(src);
         src.onended=()=>{impacts.delete(src);src.disconnect();volume.disconnect()};
@@ -727,6 +705,8 @@ const pluck=(()=>{
     if(live&&ctx.currentTime<ringingUntil)rotary.move(dx,dy);
   };
   trigger.update=()=>{if(live)rotary.update()};
+  trigger.isMuted=()=>!active;
+  trigger.restoreMute=muted=>{if(muted===active)status(!muted)};
   trigger.preview=()=>startSound(true);
   preloadAudio();
   return trigger;
@@ -780,7 +760,8 @@ async function watchTilt(){
 // settles, the home mascot can face visitors again, even if it stopped backwards.
 let homeColor,homeWood,homeFinish;
 let paintedPose=null,paintedWidth=0;
-connectFinish('home',()=>({color:homeColor,wood:homeWood}),(color,wood)=>{
+connectFinish('home',()=>({color:homeColor,wood:homeWood,muted:pluck.isMuted()}),(color,wood,muted)=>{
+  pluck.restoreMute(muted);
   homeColor=color;homeWood=wood;
   homeFinish?.apply(color,wood);
   paintedPose=null;
