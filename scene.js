@@ -792,6 +792,7 @@ function toss(vx,vy,distance){
 }
 function resetFlight(){
   if(flight){pluck.cancelHits();pluck.position(null)}
+  if(flight?.screen)play.style.pointerEvents='';
   flight=null;
 }
 window.addEventListener('resize',resetFlight);
@@ -799,6 +800,11 @@ window.addEventListener('blur',resetFlight);
 document.addEventListener('visibilitychange',resetFlight);
 play.addEventListener('pointerdown',e=>{
   if(flight&&e.isPrimary&&e.button===0){
+    if(flight.screen){
+      if(flight.phase!=='recover'||flight.fade<.86)return;
+      flight.screen=false;
+      delete flight.fade;
+    }
     pluck.cancelHits();
     flight.vx=flight.vy=flight.vz=0;
     orbit={pose:currentPose,until:time+1.65};
@@ -836,6 +842,40 @@ function landingMotion(s,q,angularSpeed){
 // Sample a single short trajectory for both animation and audio. The
 // Web Audio clock can then play a hit even if Chrome skips a paint.
 const ticks=120;
+// A fast downward flick brings the face up to the glass. Keep the lens
+// magnification separate from the street bus's 0..1 distance scale.
+function planScreen(f,pose,power){
+  const impact=Math.round(ticks*(.34-.115*power+.045*f.z));
+  const width=innerWidth,height=innerHeight;
+  const roll=-.055+.08*f.ax,close=spinPose.face(0,0,roll);
+  const zoom=Math.min(3.55,width*2.95/f.w,height*2.42/f.w);
+  const startScale=f.scale,side=f.ax*.12*width;
+  const arc=2*Math.acos(Math.min(1,Math.abs(pose.reduce((n,v,i)=>n+v*close[i],0))));
+  f.screen=true;
+  play.style.pointerEvents='none';
+  f.hits.push({age:impact/ticks,force:1});
+  for(let i=1;i<=impact+Math.ceil(1.25*ticks);i++){
+    const t=Math.min(1,i/impact),after=Math.max(0,(i-impact)/ticks);
+    const turn=smooth(t),press=Math.exp(-after*19)*Math.sin(after*51);
+    const slip=Math.max(0,(after-.36)/.89),fall=slip**3;
+    const tilt=.052*smooth(slip*3)+.19*fall;
+    const q=after?spinPose.face(0,0,roll-tilt):spinPose.settle(pose,close,turn);
+    // Constant incoming depth velocity, then a short elastic compression.
+    const size=1/((1-t)/startScale+t/zoom);
+    const sx=size*(1+.105*press),sy=size*(1-.135*press);
+    const scale=Math.min(1,size);
+    const x=(f.x*startScale*(1-turn)+side*turn)/scale;
+    const y=(f.y*startScale*(1-turn)+(height*.46-f.cy)*turn+
+      height*(.039*smooth(slip*3)+.014*smooth((slip-.36)*9)+fall*(.62+.32*zoom*f.w/height)))/scale;
+    // Project the midpoint of the v02 eyes, not the center of the long neck.
+    const m=poseMatrix(q),k=.88*f.w*draw.project(q)/(1-.43*(-.315*m[2]-.007*m[5]+.027*m[8]));
+    const px=k*(-.315*m[0]-.007*m[3]+.027*m[6]);
+    const py=-k*(-.315*m[1]-.007*m[4]+.027*m[7]+.052);
+    const glass={sx,sy,dx:turn*(width/2-f.cx-px*sx),dy:-turn*py*sy,fade:1-turn};
+    f.path.push({age:i/ticks,phase:'screen',pose:q,angle:arc*turn+tilt,
+      x,y,z:1/scale-1,scale,glass});
+  }
+}
 function plan(f,pose,dx,dy){
   spin.stop();
   pluck.cancelHits();
@@ -843,6 +883,11 @@ function plan(f,pose,dx,dy){
   f.path=[];f.hits=[];f.arc=0;f.rise=0;
   const speed=Math.hypot(dx,dy)||1;
   f.ax=dx/speed;f.ay=dy/speed;
+  if(dy>0&&Math.abs(dx)<dy*.5){
+    planScreen(f,pose,Math.min(1,speed/(3.8*f.unit)));
+    pluck.scheduleHits(f);
+    return;
+  }
   const rate=Math.min(22,2*Math.PI*speed/f.w);
   const s={...f,bounds:{},age:0,phase:'air',lastHit:-1,landed:0};
   let angle=0,q=pose;
@@ -877,6 +922,17 @@ function animateThrow(now,goal){
   const arc=f.angle-f.arc;
   if(arc)pluck.rotate(arc*f.ax,arc*f.ay);
   f.arc=f.angle;
+  if(f.screen){
+    const back=age-f.path.length/ticks-.25;
+    if(back<=0)return sample.pose;
+    if(back>=1.1){orbit=null;resetFlight();return goal}
+    // The whole model is below the viewport when the lens pulls back.
+    const p=smooth(back/1.1);
+    f.glass=null;f.x=0;f.y=(innerHeight-f.cy+.32*f.w)*(1-p);
+    f.phase='recover';f.fade=p;
+    if(p>=.86)play.style.pointerEvents='';
+    return spinPose.settle(sample.pose,goal,p);
+  }
   const rise=age-f.path.length/ticks-restTime;
   if(rise<=0)return sample.pose;
   if(rise>=riseTime){orbit=null;resetFlight();return goal}
@@ -953,7 +1009,7 @@ const spin=attachSpin(play,()=>stage.clientWidth,(dx,dy)=>{
 },toss);
 // The same throw is available from the focused play button without a drag.
 play.addEventListener('keydown',e=>{
-  if(e.repeat||e.altKey||e.ctrlKey||e.metaKey||e.shiftKey||spin.held||reduced.matches||!draw)return;
+  if(flight?.screen||e.repeat||e.altKey||e.ctrlKey||e.metaKey||e.shiftKey||spin.held||reduced.matches||!draw)return;
   const dir={ArrowUp:[0,-1],ArrowDown:[0,1],ArrowLeft:[-1,0],ArrowRight:[1,0]}[e.key];
   if(!dir)return;
   e.preventDefault();
@@ -1102,7 +1158,7 @@ function frame(now){
   // Keep the neck close to ten degrees on screen even when the perspective changes.
   const incline=10*Math.PI/180+.009*wave+.025*y+.012*x+(calm?0:(tall.matches?.04:.1)*jump);
   const roll=Math.atan((Math.tan(incline)*Math.cos(yaw)+Math.sin(yaw)*Math.sin(pitch))/Math.cos(pitch));
-  const hover=flight?(flight.phase==='return'?smooth(flight.rise/riseTime):0):1;
+  const hover=!flight?1:flight.phase==='return'?smooth(flight.rise/riseTime):(flight.fade||0);
   const lift=calm?0:hover*(wave*.012+jump*.055);
   if(draw){
     const goal=spinPose.face(yaw,pitch,roll);
@@ -1156,12 +1212,14 @@ function frame(now){
   }
   const height=f?clamp((groundY-fy)/innerHeight):0;
   const grounded=f?.phase==='rest'||f?.phase==='roll';
+  const glass=f?.glass;
   stage.style.transform='translate(-50%,'+(-50-lift*160)+'%)'+
-    (f?' translate('+fx+'px,'+fy+'px) scale('+scale+')':'');
+    (glass?' translate('+(fx+glass.dx)+'px,'+(fy+glass.dy)+'px) scale('+glass.sx+','+glass.sy+')':
+     f?' translate('+fx+'px,'+fy+'px) scale('+scale+')':'');
   canvas.style.filter=far>.08?'blur('+(1.6*far**2/scale).toFixed(2)+'px) saturate('+(1-.14*far)+')':'';
   shade.style.transform='translate(-50%,-50%) translate('+shadowX+'px,'+shadowY+'px) scale('+
     ((1-lift*1.62-Math.abs(x)*.08*hover)*scale*(1-height*.62))+')'+footprint;
-  shade.style.opacity=String(grounded?1:Math.min(1,.9-lift*4-height));
+  shade.style.opacity=String((glass?.fade??f?.fade??1)*(grounded?1:Math.min(1,.9-lift*4-height)));
   requestAnimationFrame(frame);
 }
 async function startModel(){
