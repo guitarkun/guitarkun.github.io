@@ -99,7 +99,17 @@ function crossing(terrain,buildings,crowns,trunks){
   for(let j=0;j<(walk?2:3);j++){
    const a=walk?0:(j-1)*.451,h=z+(walk?(j-.5)*.445:0),s=walk?.137:.159;
    const color=walk?(j?off:green):(j==2?red:off);
-   slab(...at(a,.219),h+s,s*2.25,.185,.036,2,steel,R);
+   // Short curved sun visors with open lower rims on the vehicle lights.
+   if(walk){
+    slab(...at(a,.214),h+s,s*2.25,.177,.026,2,steel,R);
+    for(const side of [-1,1])slab(...at(a+side*s*1.08,.196),h-s,.016,.127,2*s,2,steel,R)
+   }else{
+    const rim=(t,depth)=>[...at(a+s*1.06*Math.cos(t),.138+depth*(.085+.132*Math.sin(t))),h+s*1.06*Math.sin(t)];
+    for(let i=0;i<8;i++){
+     const x=pi*i/8,y=pi*(i+1)/8;
+     quad(rim(x,0),rim(y,0),rim(y,1),rim(x,1),2,steel);
+    }
+   }
    wall(at(a-s,.144),at(a+s,.144),h-s,h+s,walk?13:10,color)
   }
   if(!walk){
@@ -115,6 +125,8 @@ function crossing(terrain,buildings,crowns,trunks){
   pole(...a,ground-.04,top-ground+.04,.182,steel);
   pole(...a,ground,1.44,.232,steel);
   pole(...a,top-.08,.09,.222,rail);
+  slab(...a,ground-.08,.372,.372,.17,2,steel);
+  for(let h of [.14,1.44,top-ground-.48])slab(...a,ground+h,.267,.267,.044,2,chrome);
   slab(a[0],a[1]-.103,ground+1.28,.286,.183,.49,2,chrome,.02,.024,1,2);
   if(head)fixture(a,xy(head[0],head[1]),head[2],head[3],head[4],false);
   if(walk)fixture(a,xy(walk[0],walk[1]),ground+3.39,walk[2]-walk[0],walk[3]-walk[1],true);
@@ -126,6 +138,34 @@ function crossing(terrain,buildings,crowns,trunks){
   const start=mesh.length;crowns.push([x,y,cy,r,crown,ground-.1,(.135+r*.055)*.5]);
   pole(x,y,ground-.1,cy-ground+.21,.135+r*.055,[.334,.259,.307]);
   trunks.push([start,mesh.length]);
+  // Tapered forks stay inside each tree's existing crown envelope.
+  const bark=[.365,.277,.309];
+  function limb(a,b,w,t){
+   const d=norm(sum(b,a,-1)),i=norm(cross(d,[1,0,0])),k=cross(i,d);
+   const point=(p,r,j)=>sum(sum(p,i,r*Math.cos(j)),k,r*Math.sin(j));
+   const step=2*pi/5;
+   for(let j=0;j<5;j++){
+    let s=j*step;
+    quad(point(a,w,s),point(a,w,s+step),point(b,t,s+step),point(b,t,s),15,bark)
+   }
+  }
+  for(let j=0;j<6;j++){
+   const a=j*2.39996+x,L=r*(.43+.12*Math.cos(j*4));
+   const node=[x+L*.4*Math.cos(a),y+L*.4*Math.sin(a),cy-crown*(.77-.07*(j%3))];
+   const root=[x,y,cy-crown*(1.28-.075*(j%4))];
+   const w=.041+r*.016;
+   limb(root,node,w,w*.71);
+   for(let dir of [-1,1]){
+    const t=a+dir*.49;
+    limb(node,[x+L*Math.cos(t),y+L*Math.sin(t),cy-crown*(.26+.18*dir)],w*.68,.014);
+   }
+  }
+  // Cast tree surround with a ribbed iron top.
+  if(y> -1){
+   const w=Math.min(1.33,.74+.13*r);
+   slab(x,y,ground-.12,w,w,.17,2,chrome,tilt);
+   quad(...ring(x,y,w-.09,w-.09,tilt,0).map(p=>[...p,ground+.055]),16,dark)
+  }
   for(let j=0;j<74;j++){
    let a=rnd()*2*pi,b=2*rnd()-1,dist=Math.sqrt(1-b*b)*Math.sqrt(rnd())*.855;
    let p=x+r*dist*Math.cos(a),q=y+r*dist*Math.sin(a),z=cy+crown*b*.844;
@@ -145,7 +185,12 @@ function crossing(terrain,buildings,crowns,trunks){
   let [x,y]=xy(e,n),R=(angle-52)*pi/180,C=Math.cos(R),S=Math.sin(R);
   const q=(a,b)=>[x+a*C-b*S,y+a*S+b*C];
   for(let j of [-1,1]){
-   slab(...q(0,j*d*.47),z,w,.16,.79,2,rail,R)
+   slab(...q(0,j*d*.47),z,w,.16,.79,17,rail,R);
+   slab(...q(0,j*d*.47),z+.79,w+.036,.224,.064,2,linen,R);
+   slab(...q(0,j*d*.47),z+.068,w+.018,.195,.123,2,steel,R);
+   slab(...q(0,j*d*.47),z+1.015,w,.068,.057,2,chrome,R);
+   slab(...q(0,j*d*.47),z+2.42,w,.138,.16,2,steel,R);
+   slab(...q(0,j*d*.47),z+2.586,w,.13,.02,14,cream,R);
    for(let i=-2;i<=2;i++)pole(...q(i*w*.22,j*d*.47),z,2.63,.106,chrome)
   }
   slab(x,y,z+2.61,w,d,.14,2,chrome,R);
@@ -155,6 +200,69 @@ function crossing(terrain,buildings,crowns,trunks){
  canopy(-33.2,19.74,9.1,4.25,8,.29);
  canopy(-8.34,23.79,9.1,4.05,9,.34);
  canopy(19.9,12.47,7.88,3.31,-44,.18);
+ // Front edges in the same local survey grid as the building shells.
+ // A bay uses along-wall metres, outward offset and height above the plinth.
+ function frontage(x,y,X,Y,z,u,U,kind,top){
+  const len=Math.hypot(X-x,Y-y),angle=Math.atan2(Y-y,X-x);
+  const C=(X-x)/len,S=(Y-y)/len;
+  const at=(s,d)=>[x+C*s+S*d,y+S*s-C*d];
+  const bar=(s,d,h,w,t,b,col,id=2)=>slab(...at(s,d),z+h,w,t,b,id,col,angle);
+  const band=(h,d,b,col,id=2)=>bar(len*.5,d*.45,h,len+.04,d*1.1,b,col,id);
+  const aluminium=[.81,.815,.86],bronze=[.56,.401,.435],ivory=[.98,.915,.851];
+  const accent=kind===1?[.54,.8,.84]:[1.,.675,.685];
+  // Recessed mezzanine transom, windbreak piers, projecting shop canopy.
+  const bays=Math.round(len/3.55),pitch=len/bays;
+  band(3.18,1.04,.18,aluminium);
+  band(3.36,1.08,.085,ivory);
+  bar(len/2,1.016,3.11,len,.058,.075,[1,.83,.60],14);
+  band(5.98,.42,.22,aluminium);
+  band(6.19,.56,.12,ivory);
+  band(7.69,.49,.18,ivory);
+  for(let j=0;j<bays;j++){
+   const s=(j+.5)*pitch;
+   bar(s,.12,-.15,.235,.34,3.33,kind===1?aluminium:bronze);
+   bar(s,.145,-.14,.31,.39,.53,steel);
+   bar(s,.098,3.45,.153,.23,2.53,ivory);
+   bar(s,.57,3.445,.081,.93,.09,rail);
+  }
+  if(kind===1){
+   // Mullions follow the phase of the glass grid around the corner.
+   for(let j=Math.ceil(u/1.17-.5);(j+.5)*1.17<U;j++){
+    const s=((j+.5)*1.17-u)*len/(U-u);
+    bar(s,.117,7.87,.122,.292,top-7.87,aluminium);
+   }
+   for(let h of [11.82,34.8,39.58,top-.22]){
+    band(h-.18,.28,.15,chrome);band(h-.03,.38,.2,ivory);
+   }
+   bar(.08,.06,7.87,.26,.29,top-7.87,ivory);
+  }else{
+   const stop=kind===3?27:top-1;
+   for(let i=0;9.1+i*4.725<stop;i++){
+    let h=9.1+i*4.725;
+    const width=kind===6?len-1.4:len;
+    bar(width/2,.20,h-.13,width,.46,.124,bronze);
+    bar(width/2,.24,h,width,.55,.23,accent);
+    bar(width/2,.276,h+.239,width,.583,.085,ivory);
+   }
+   band(top-.55,.56,.31,aluminium);
+   band(top-.23,.64,.21,ivory);
+  }
+ }
+ frontage(15.81,71.36,13.71,51.49,.21,-16.79,-10.04,1,52.13);
+ frontage(13.71,51.49,25.73,39.41,.21,-10.04,6.04,1,52.13);
+ frontage(25.73,39.41,42.95,47.86,.21,6.04,17.87,1,39.79);
+ frontage(-69.57,23.79,-38.85,39.30,.35,-27.25,4.53,3,31.36);
+ frontage(-38.85,39.30,-36.22,52.11,.35,4.53,15.96,3,31.36);
+ frontage(-19.83,84.14,-1.59,65.52,.44,-18.65,-.67,6,20.87);
+ // Crown railing and short maintenance posts on the upper billboard.
+ function parapet(x,y,X,Y,z){
+  const d=Math.hypot(X-x,Y-y),n=Math.ceil(d/2.7),r=Math.atan2(Y-y,X-x);
+  for(let j=0;j<=n;j++)slab(x+(X-x)*j/n,y+(Y-y)*j/n,z-.12,.095,.095,1.13,2,rail,r);
+  for(const h of [.48,.99])span([x,y],[X,Y],z+h,.072,.086,linen);
+ }
+ parapet(13.71,51.49,25.73,39.41,52.34);
+ parapet(25.73,39.41,37.59,45.23,52.34);
+ parapet(-69.67,23.92,-48.27,34.72,50.65);
  const out=new Float32Array(mesh.length+city.length);out.set(mesh);out.set(city,mesh.length);return out
 }
 
@@ -587,7 +695,7 @@ async function shibuya(canvas,files){
  return {resize,draw,bind,get env(){return player?.env}}
 }
 
-const files={"vert":"in vec3 xyz;\nin vec2 uv;\nin float material;\nin vec3 tint;\nuniform mat4 vp;\nout vec3 pos;\nout vec2 tex;\nout vec3 base;\nflat out int id;\nvoid main(){\n pos=xyz;tex=uv;base=tint;id=int(material+.5);\n gl_Position=vp*vec4(pos,1.);\n}\n","frag":"in vec3 pos;\nin vec2 tex;\nin vec3 base;\nflat in int id;\nuniform vec3 eye,head;\nuniform vec4 body;\nuniform vec2 screen;\nuniform vec2 look;\nuniform sampler2D clouds,tiles,shadows;\nout vec4 f;\n// Location and paint pitch fitted to the Tokyo aerial laser intensity, in metres.\n// The stripe normal differs from the crossing axis. Keep the two independent.\nfloat zebra(vec2 p,vec2 a,vec2 b,float width,vec2 freq,float phase,float first,float last,float splay){\n vec2 d=normalize(b-a);\n vec2 st=vec2(dot(p-a,d),dot(p-a,vec2(-d.y,d.x)));\n float stripe=dot(st,freq)-phase;\n float aa=clamp(.54*fwidth(stripe),.004,.53);\n float side=abs(st.y-splay*st.x)-width*.5;\n float end=max(first-.25-stripe,stripe-last-.25);\n float gate=1.-smoothstep(-aa,aa,max(side,end));\n float ink=1.-smoothstep(.245-aa,.245+aa,abs(fract(stripe+.5)-.5));\n return gate*mix(ink,.49,smoothstep(.15,.51,aa));\n}\nfloat noise(vec2 p){\n vec3 a=fract(vec3(p.xyx)*vec3(.1031,.103,.0973));\n a+=dot(a,a.yzx+33.33);\n return fract((a.x+a.y)*a.z);\n}\nfloat fb(vec2 p){\n vec2 i=floor(p),a=fract(p);\n a=a*a*(3.-2.*a);\n return mix(mix(noise(i),noise(i+vec2(1,0)),a.x),mix(noise(i+vec2(0,1)),noise(i+1.),a.x),a.y);\n}\nfloat grit(vec2 p){return fb(p)*.44+fb(p*2.1)*.28+fb(p*4.2)*.18+fb(p*8.4)*.1;}\nvoid main(){\n vec3 c;\n vec3 v=pos-eye;\n float dist=length(v);\n vec3 n=normalize(cross(dFdx(v),dFdy(v)));\n vec2 coord=gl_FragCoord.xy/screen;\n float sun=clamp(dot(n,normalize(vec3(-.72,-.47,.72))),0.,1.);\n vec3 light=mix(vec3(.75,.78,.93),vec3(1.21,1.08,.99),sun);\n if(id==1){\n  vec2 p=mat2(.615661,.788011,-.788011,.615661)*pos.xy+vec2(12.,-12.);\n  float line=zebra(p,vec2(-8.5,14.72),vec2(9.6,-11.58),9.55,vec2(1.1134,-.0808),.053,0.,34.,0.);\n  line=max(line,zebra(p,vec2(-22.4,-12.8),vec2(5.2,-18.7),6.25,vec2(1.108,-.0897),.376,0.,30.,0.));\n  line=max(line,zebra(p,vec2(-28.2,13.8),vec2(-31.2,-3.8),6.1,vec2(1.1114,-.0293),-.402,0.,19.,0.));\n  line=max(line,zebra(p,vec2(19.65,7.94),vec2(17.15,-9.86),8.15,vec2(1.1101,.0287),-.16,1.,19.,.046));\n  line=max(line,zebra(p,vec2(.3,21.6),vec2(14.5,18.4),8.8,vec2(1.1127,-.0098),.276,0.,15.,.019));\n  float rough=grit(p*1.4);\n  float lit=smoothstep(-.55,.55,pos.y-.36*pos.x-6.1+.9*(rough-.5));\n  float leaf=grit(p*.59);\n  lit=max(lit,smoothstep(.45,.68,leaf));\n  float grit1=noise(floor(p*245.))-.5;\n  vec3 asphalt=mix(vec3(.215,.22,.305),vec3(.49,.425,.465),lit)+.11*(rough-.5);\n  vec3 paint=mix(vec3(.65,.675,.81),vec3(1.,.92,.87),lit);\n  c=mix(asphalt,paint,line*(.97-.17*smoothstep(.64,.91,rough+grit1*.38)))+grit1*.113;\n  c+=.09*vec3(1.,.71,.66)*smoothstep(3.,20.,pos.y);\n }else if(id==12){\n  vec2 tile=vec2(pos.x+pos.y,pos.x-pos.y)*2.1;\n  vec2 seams=abs(fract(tile)-.5);\n  float joint=1.-smoothstep(.01,.047,min(seams.x,seams.y));\n  c=vec3(.76,.685,.715)*(.92+.12*noise(floor(tile))-.065*joint);\n }else if(id>=20){\n  int key=id-20;\n  float z=tex.y,top=base.x,u=tex.x;\n  vec3 milk=light*vec3(.99,.955,.922), mint=light*vec3(.42,.84,.86), blush=light*vec3(1.,.696,.735);\n  vec3 trim=key%3==0?blush:key%3==1?mint:milk;\n  bool right=key==1, left=key==3, plaza=key==6;\n  bool glass=right||(left&&z>31.)||(!plaza&&!left&&key%4==1);\n  bool shop=z<6.1;\n  vec2 cell=shop?vec2(11.,6.1):glass?vec2(17.,22.):vec2(15.2,18.9);\n  vec2 q=vec2(u,shop?6.1-z:8.-z)/cell;\n  vec2 idx=shop?vec2(.5,.5):glass?vec2(0.,.5):(key%3==0?vec2(.5,0.):vec2(0.));\n  vec3 wallColor=textureGrad(tiles,idx+.5*clamp(fract(q),.007,.993),dFdx(q)*.5,dFdy(q)*.5).rgb;\n  c=wallColor*mix(light,vec3(1.),.52);\n  vec3 refl=reflect(normalize(v),n);\n  vec3 skyColor=textureLod(clouds,vec2(.51+.48*refl.x,.74-.69*refl.z),1.).rgb;\n  if(!shop){\n   if(glass)c=mix(c,skyColor*vec3(.84,.89,.99),.46);\n   else c*=mix(vec3(1.),trim,.22);\n   if(z<7.7)c=trim;\n   if(abs(z-7.7)<.15||abs(z-6.3)<.22)c=milk;\n   if(z>top-1.6)c=trim;\n   if(right){\n    if(z>39.6)c=mix(c,milk,.37);\n    if(abs(z-39.6)<.78||abs(z-34.8)<.27||abs(z-11.8)<.28)c=milk;\n   }\n   if(left){\n    if(z>27.&&z<31.8)c=mix(mint,c,.56);\n    if(abs(z-27.)<.53||abs(z-31.6)<.3)c=milk;\n   }\n   if(plaza){\n    if(z>27.)c=mix(c,mint,.45);\n    if(z>31.)c=mix(mint,skyColor,.13+.37*smoothstep(34.,40.,z));\n    if(z>30.8&&z<31.4)c=milk;\n    if(u<-2.3&&u>-4.3&&z<26.)c=mix(milk,blush,.78);\n    if(u<-6.&&u>-12.&&z>10.&&z<24.)c=mix(c,milk,.42);\n   }\n   if(left&&z>11.8&&z<26.7){\n    if(u>7.&&u<10.)c=mix(blush,milk,.37);\n    if(u<-8.&&u>-12.){\n     float frame=1.-smoothstep(1.69,1.92,abs(u+10.));\n     c=mix(milk,mix(skyColor,mint,.31),frame);\n    }\n    if(abs(z-20.)<.62)c=mix(blush,milk,.28);\n    if(abs(z-20.65)<.09||abs(z-19.34)<.09)c=milk;\n   }\n   if(key==49){\n    c=mix(milk,skyColor,.38)*(.86+.14*sun)+.032*sin(z*5.);\n    if(z>40.)c=mix(c,blush,.75);\n    if(z>8.&&z<28.)c=mix(c,skyColor,.7)*vec3(.72,.78,.92);\n    if(z>42.&&z<48.)c=mix(blush,skyColor,.34);\n    if(abs(z-41.)<.3||abs(z-49.)<.3)c=milk;\n   }\n   vec4 box=vec4(0.);\n   if(right)box=vec4(0.,23.1,32.,19.8);\n   if(left)box=vec4(.8,39.8,35.,15.9);\n   if(plaza)box=z<17.8?vec4(4.,13.,11.,8.4):vec4(4.,23.,11.,9.1);\n   if(key==17)box=vec4(-2.,21.,11.,16.);\n   if(key==5)box=vec4(1.,20.,12.,22.);\n   if(key>17&&key%5==1&&top>17.)box=vec4(0.,top*.57,6.,top*.45);\n   vec2 screenUV=(vec2(u,z)-box.xy)/max(vec2(1.),box.zw)+.5;\n   if(box.z>0.){\n    vec2 edge=abs(vec2(u,z)-box.xy)-.5*box.zw;\n    float d=max(edge.x,edge.y);\n    if(d<.33)c=milk*.83;\n    if(d<0.){\n     vec2 s=vec2(screenUV.x,1.-screenUV.y);\n     vec2 st=(left||key==17||(plaza&&z<17.8))?vec2(.015,.095)+s*vec2(.4,.81):vec2(.54,.12)+s*vec2(.44,.78);\n     c=textureLod(clouds,st,1.6).rgb*vec3(.94,.924,1.)+.03;\n     if(left)c=mix(c,blush,.16);\n     if(right)c=mix(c,vec3(.22,.45,.72),.17);\n    }\n   }\n   if(glass&&(!left||z>47.85)){\n    vec2 grid=vec2(u/(right?1.17:2.45),z/3.65);\n    vec2 f1=abs(fract(grid)-.5);\n    float fin=1.-smoothstep(.027,.086,f1.x);\n    float ledge=1.-smoothstep(.012,.043,f1.y);\n    c=mix(c,milk,max(.83*fin,.38*ledge));\n    c+=vec3(1.,.84,.79)*pow(max(0.,dot(refl,normalize(vec3(-.60,-.61,.515)))),65.);\n   }\n   if(z>top-.32||abs(n.z)>.66)c=milk*.88;\n  }\n }else if(id==11){\n  vec2 p=tex*2.-1.;\n  float r=length(p);float l=grit(tex*11.);\n  if(r>.63+.5*l)discard;\n  c=base*(1.22-.37*r+.52*(l-.5)-.27*p.y-.12*p.x);\n }else if(id==13){\n  vec2 p=tex*2.-1.; float body=length(p*vec2(1.,.72));\n  c=base*(1.22-.5*body);\n \n }else if(id==10){\n  float rim=length(tex-.5);if(rim>.48)discard;\n  c=base*(1.38-.45*rim)+.13*pow(max(0.,1.-length(tex-vec2(.4,.3))),7.);\n  c=mix(c,vec3(.17,.18,.24),smoothstep(.41,.48,rim));\n }else if(id==2){\n  c=light*base;\n }else c=base*light;\n if(id==1||id==12){\n  vec2 w=mat2(.615661,.788011,-.788011,.615661)*pos.xy+vec2(20.,-15.);\n  float shade=texture(shadows,.5+w/144.).r;\n  c*=mix(vec3(1.),vec3(.615,.65,.79),shade);\n }\n if(id!=1&&id!=12)c*=.8+.2*smoothstep(.55,5.,pos.z);\n if(body.w>0. && (id==1||id==12||id==2)){\n  vec3 axis=head-body.xyz;\n  float k=clamp(dot(pos.xy-body.xy,axis.xy)/max(.0001,dot(axis.xy,axis.xy)),0.,1.);\n  vec3 d=body.xyz+axis*k-pos;\n  float lift=max(0.,d.z);\n  float penumbra=.028+.12*lift;\n  float width=mix(.175,.032,smoothstep(.03,.36,k));\n  float ink=1.-smoothstep(width*.34,width+penumbra,length(d.xy+vec2(.13,.08)*lift));\n  float core=1.-smoothstep(.025,.225+penumbra,length(pos.xy-body.xy));\n  c*=1.-vec3(.66,.64,.52)*max(ink,core)*body.w*exp(-1.4*lift)*smoothstep(-.17,0.,d.z);\n }\n float haze=.088*smoothstep(4.,39.,dist)+.39*smoothstep(35.,145.,dist);\n c=mix(c,vec3(.914,.801,.9),haze*(id==69?.58:1.));\n f=vec4(c,1.);\n}\n","sky":"in vec2 point;\nuniform sampler2D clouds;\nuniform vec2 pan;\nuniform vec2 aspect;\nout vec4 f;\nvoid main(){\n vec2 p=vec2(mix(.302,.5,aspect.x),mix(.645,.7,aspect.x))+(point-.5)*vec2(mix(.39,.96,aspect.x),mix(-1.24,-.98,aspect.x))+vec2(pan.x,pan.y*.19);p.x=1.-abs(1.-abs(p.x));\n vec3 c=texture(clouds,clamp(p,.002,.998)).rgb;\n f=vec4(c,1.);\n}\n","quad":"out vec2 point;\nvoid main(){\n point=vec2(gl_VertexID==1?2.:0.,gl_VertexID==2?2.:0.);\n gl_Position=vec4(point*2.-1.,0.,1.);\n}\n","post":"in vec2 point;\nuniform sampler2D beauty;\nuniform vec2 screen;\nout vec4 f;\nvoid main(){\n vec2 p=point-.5;\n float edge=dot(p,p);\n vec2 u=point+p*(edge-.17)*.024;\n float unit=min(screen.x,screen.y)/825.;\n vec2 pix=unit/screen;\n vec3 c=texture(beauty,u).rgb;\n vec3 bloom=vec3(0);\n vec2 d=vec2(.94,.34);\n for(int i=0;i<12;i++){\n  float a=(float(i)+.5)/12.;\n  d=mat2(-.737,.676,-.676,-.737)*d;\n  bloom+=max(texture(beauty,u+pix*d*(5.+27.*a)).rgb-.67,vec3(0));\n }\n vec2 shift=p*pix*edge*5.;\n c.r=mix(c.r,texture(beauty,u+shift).r,.23);\n c.b=mix(c.b,texture(beauty,u-shift).b,.23);\n c+=bloom*.026;\n c=c*vec3(.996,.976,.987)+vec3(.029,.021,.046);\n c*=1.02-.29*edge;\n c+=.018*(fract(52.982*fract(dot(gl_FragCoord.xy,vec2(.06711,.005837))))-.5);\n f=vec4(c,1.);\n}\n"};
+const files={"vert":"in vec3 xyz;\nin vec2 uv;\nin float material;\nin vec3 tint;\nuniform mat4 vp;\nout vec3 pos;\nout vec2 tex;\nout vec3 base;\nflat out int id;\nvoid main(){\n pos=xyz;tex=uv;base=tint;id=int(material+.5);\n gl_Position=vp*vec4(pos,1.);\n}\n","frag":"in vec3 pos;\nin vec2 tex;\nin vec3 base;\nflat in int id;\nuniform vec3 eye,head;\nuniform vec4 body;\nuniform vec2 screen;\nuniform vec2 look;\nuniform sampler2D clouds,tiles,shadows;\nout vec4 f;\n// Location and paint pitch fitted to the Tokyo aerial laser intensity, in metres.\n// The stripe normal differs from the crossing axis. Keep the two independent.\nfloat zebra(vec2 p,vec2 a,vec2 b,float width,vec2 freq,float phase,float first,float last,float splay){\n vec2 d=normalize(b-a);\n vec2 st=vec2(dot(p-a,d),dot(p-a,vec2(-d.y,d.x)));\n float stripe=dot(st,freq)-phase;\n float aa=clamp(.54*fwidth(stripe),.004,.53);\n float side=abs(st.y-splay*st.x)-width*.5;\n float end=max(first-.25-stripe,stripe-last-.25);\n float gate=1.-smoothstep(-aa,aa,max(side,end));\n float ink=1.-smoothstep(.245-aa,.245+aa,abs(fract(stripe+.5)-.5));\n return gate*mix(ink,.49,smoothstep(.15,.51,aa));\n}\nfloat noise(vec2 p){\n vec3 a=fract(vec3(p.xyx)*vec3(.1031,.103,.0973));\n a+=dot(a,a.yzx+33.33);\n return fract((a.x+a.y)*a.z);\n}\nfloat fb(vec2 p){\n vec2 i=floor(p),a=fract(p);\n a=a*a*(3.-2.*a);\n return mix(mix(noise(i),noise(i+vec2(1,0)),a.x),mix(noise(i+vec2(0,1)),noise(i+1.),a.x),a.y);\n}\nfloat grit(vec2 p){return fb(p)*.44+fb(p*2.1)*.28+fb(p*4.2)*.18+fb(p*8.4)*.1;}\nfloat stroke(vec2 p,vec2 a,vec2 b){\n vec2 d=b-a;\n return length(p-a-d*clamp(dot(p-a,d)/dot(d,d),0.,1.));\n}\nvoid main(){\n vec3 c;\n vec3 v=pos-eye;\n float dist=length(v);\n vec3 n=normalize(cross(dFdx(v),dFdy(v)));\n vec2 coord=gl_FragCoord.xy/screen;\n float sun=clamp(dot(n,normalize(vec3(-.72,-.47,.72))),0.,1.);\n vec3 light=mix(vec3(.75,.78,.93),vec3(1.21,1.08,.99),sun);\n if(id==1){\n  vec2 p=mat2(.615661,.788011,-.788011,.615661)*pos.xy+vec2(12.,-12.);\n  float line=zebra(p,vec2(-8.5,14.72),vec2(9.6,-11.58),9.55,vec2(1.1134,-.0808),.053,0.,34.,0.);\n  line=max(line,zebra(p,vec2(-22.4,-12.8),vec2(5.2,-18.7),6.25,vec2(1.108,-.0897),.376,0.,30.,0.));\n  line=max(line,zebra(p,vec2(-28.2,13.8),vec2(-31.2,-3.8),6.1,vec2(1.1114,-.0293),-.402,0.,19.,0.));\n  line=max(line,zebra(p,vec2(19.65,7.94),vec2(17.15,-9.86),8.15,vec2(1.1101,.0287),-.16,1.,19.,.046));\n  line=max(line,zebra(p,vec2(.3,21.6),vec2(14.5,18.4),8.8,vec2(1.1127,-.0098),.276,0.,15.,.019));\n  float rough=grit(p*1.4);\n  float lit=smoothstep(-.55,.55,pos.y-.36*pos.x-6.1+.9*(rough-.5));\n  float leaf=grit(p*.59);\n  lit=max(lit,smoothstep(.45,.68,leaf));\n  // Filter the aggregate at grazing angles to keep the street stable in motion.\n  float footprint=max(length(dFdx(p)),length(dFdy(p)));\n  float grit1=(noise(floor(p*197.))-.5)*(1.-smoothstep(.004,.025,footprint));\n  float aggregate=(fb(p*28.)-.5)*(1.-smoothstep(.024,.12,footprint));\n  vec3 asphalt=mix(vec3(.215,.22,.305),vec3(.49,.425,.465),lit)+.11*(rough-.5);\n  vec3 paint=mix(vec3(.65,.675,.81),vec3(1.,.92,.87),lit);\n  c=mix(asphalt,paint,line*(.97-.17*smoothstep(.64,.91,rough+grit1*.38)))+grit1*.12+aggregate*.106;\n  c-=vec3(.05,.041,.04)*smoothstep(.62,.88,rough+.23*aggregate)*line;\n  c+=.09*vec3(1.,.71,.66)*smoothstep(3.,20.,pos.y);\n }else if(id==12){\n  vec2 tile=mat2(.615661,.788011,-.788011,.615661)*pos.xy*vec2(1.9,3.8);\n  vec2 aa=clamp(fwidth(tile)*.5,.004,.49);\n  tile.x+=.5*mod(floor(tile.y),2.);\n  vec2 seams=.5-abs(fract(tile)-.5);\n  vec2 edge=1.-smoothstep(vec2(.01,.02)-aa,vec2(.01,.02)+aa,seams);\n  float fade=1.-smoothstep(.15,.49,max(aa.x,aa.y));\n  float stone=noise(floor(tile))-.5;\n  c=vec3(.756,.682,.71)*(.97+fade*(.13*stone-.18*max(edge.x,edge.y))+.08*(fb(pos.xy*5.)-.5));\n }else if(id>=20){\n  int key=id-20;\n  float z=tex.y,top=base.x,u=tex.x;\n  vec3 milk=light*vec3(.99,.955,.922), mint=light*vec3(.42,.84,.86), blush=light*vec3(1.,.696,.735);\n  vec3 trim=key%3==0?blush:key%3==1?mint:milk;\n  bool right=key==1, left=key==3, plaza=key==6;\n  bool glass=right||(left&&z>31.)||(!plaza&&!left&&key%4==1);\n  bool shop=z<6.1;\n  vec2 cell=shop?vec2(11.,6.1):glass?vec2(17.,22.):vec2(15.2,18.9);\n  vec2 q=vec2(u,shop?6.1-z:8.-z)/cell;\n  vec2 idx=shop?vec2(.5,.5):glass?vec2(0.,.5):(key%3==0?vec2(.5,0.):vec2(0.));\n  vec3 wallColor=textureGrad(tiles,idx+.5*clamp(fract(q),.007,.993),dFdx(q)*.5,dFdy(q)*.5).rgb;\n  c=wallColor*mix(light,vec3(1.),.52);\n  vec3 refl=reflect(normalize(v),n);\n  vec3 skyColor=textureLod(clouds,vec2(.51+.48*refl.x,.74-.69*refl.z),1.).rgb;\n  if(shop){\n   // Skylight over warm interiors, shaded beneath the projecting canopies.\n   float grazing=pow(1.-abs(dot(normalize(v),n)),3.);\n   float reflection=.09+.23*grazing;\n   c=mix(c,skyColor*vec3(.79,.85,1.),reflection);\n   c*=.86+.17*smoothstep(.05,1.,z);\n   if(key==1||key==3||key==6){\n    float shade=(1.-smoothstep(0.,1.17,3.21-z))*step(z,3.21);\n    c*=1.-.39*shade-.21*smoothstep(5.36,6.08,z);\n   }\n  }\n  if(!shop){\n   if(glass)c=mix(c,skyColor*vec3(.84,.89,.99),.46);\n   else c*=mix(vec3(1.),trim,.22);\n   if(z<7.7)c=trim;\n   if(abs(z-7.7)<.15||abs(z-6.3)<.22)c=milk;\n   if(z>top-1.6)c=trim;\n   if(right){\n    if(z>39.6)c=mix(c,milk,.37);\n    if(abs(z-39.6)<.78||abs(z-34.8)<.27||abs(z-11.8)<.28)c=milk;\n   }\n   if(left){\n    if(z>27.&&z<31.8)c=mix(mint,c,.56);\n    if(abs(z-27.)<.53||abs(z-31.6)<.3)c=milk;\n   }\n   if(plaza){\n    if(z>27.)c=mix(c,mint,.45);\n    if(z>31.)c=mix(mint,skyColor,.13+.37*smoothstep(34.,40.,z));\n    if(z>30.8&&z<31.4)c=milk;\n    if(u<-2.3&&u>-4.3&&z<26.)c=mix(milk,blush,.78);\n    if(u<-6.&&u>-12.&&z>10.&&z<24.)c=mix(c,milk,.42);\n   }\n   if(left&&z>11.8&&z<26.7){\n    if(u>7.&&u<10.)c=mix(blush,milk,.37);\n    if(u<-8.&&u>-12.){\n     float frame=1.-smoothstep(1.69,1.92,abs(u+10.));\n     c=mix(milk,mix(skyColor,mint,.31),frame);\n    }\n    if(abs(z-20.)<.62)c=mix(blush,milk,.28);\n    if(abs(z-20.65)<.09||abs(z-19.34)<.09)c=milk;\n   }\n   if(key==49){\n    c=mix(milk,skyColor,.38)*(.86+.14*sun)+.032*sin(z*5.);\n    if(z>40.)c=mix(c,blush,.75);\n    if(z>8.&&z<28.)c=mix(c,skyColor,.7)*vec3(.72,.78,.92);\n    if(z>42.&&z<48.)c=mix(blush,skyColor,.34);\n    if(abs(z-41.)<.3||abs(z-49.)<.3)c=milk;\n   }\n   vec4 box=vec4(0.);\n   if(right)box=vec4(0.,23.1,32.,19.8);\n   if(left)box=vec4(.8,39.8,35.,15.9);\n   if(plaza)box=z<17.8?vec4(4.,13.,11.,8.4):vec4(4.,23.,11.,9.1);\n   if(key==17)box=vec4(-2.,21.,11.,16.);\n   if(key==5)box=vec4(1.,20.,12.,22.);\n   if(key>17&&key%5==1&&top>17.)box=vec4(0.,top*.57,6.,top*.45);\n   vec2 screenUV=(vec2(u,z)-box.xy)/max(vec2(1.),box.zw)+.5;\n   if(box.z>0.){\n    vec2 edge=abs(vec2(u,z)-box.xy)-.5*box.zw;\n    float d=max(edge.x,edge.y);\n    if(d<.33)c=milk*.83;\n    if(d<0.){\n     vec2 s=vec2(screenUV.x,1.-screenUV.y);\n     vec2 st=(left||key==17||(plaza&&z<17.8))?vec2(.015,.095)+s*vec2(.4,.81):vec2(.54,.12)+s*vec2(.44,.78);\n     c=textureLod(clouds,st,1.6).rgb*vec3(.94,.924,1.)+.03;\n     if(left)c=mix(c,blush,.16);\n     if(right)c=mix(c,vec3(.22,.45,.72),.17);\n    }\n   }\n   if(glass&&(!left||z>47.85)){\n    vec2 grid=vec2(u/(right?1.17:2.45),z/3.65);\n    vec2 f1=abs(fract(grid)-.5);\n    vec2 aa=clamp(fwidth(grid)*.58,.009,.44);\n    vec2 mullion=1.-smoothstep(vec2(.053,.03)-aa,vec2(.053,.03)+aa,f1);\n    float pane=noise(floor(grid+.5))-.5;\n    float strength=1.-smoothstep(.12,.4,aa.x);\n    c*=1.+strength*(.092*pane-.115*exp(-15.*f1.y));\n    c=mix(c,milk,max((right?.46:.82)*mullion.x,.51*mullion.y));\n    c+=vec3(1.,.84,.79)*pow(max(0.,dot(refl,normalize(vec3(-.60,-.61,.515)))),65.);\n   }\n   if(z>top-.32||abs(n.z)>.66)c=milk*.88;\n  }\n }else if(id==11){\n  vec2 p=tex*2.-1.;\n  float r=length(p);float l=grit(tex*11.);\n  float petal=fb(tex*44.)-.5;\n  if(r>.63+.5*l+.18*petal)discard;\n  c=base*(1.22-.37*r+.52*(l-.5)-.27*p.y-.12*p.x+.28*petal);\n  c+=vec3(.125,.102,.073)*smoothstep(.65,.97,r-.32*p.y+.22*petal);\n }else if(id==13){\n  vec2 p=tex*2.-1.;\n  float a=clamp(fwidth(p.y),.027,.32);\n  float icon=min(length(p-vec2(-.11,-.61))-.139,stroke(p,vec2(-.06,-.32),vec2(.04,.14))-.137);\n  icon=min(icon,min(stroke(p,vec2(-.08,-.27),vec2(-.42,.06)),stroke(p,vec2(-.03,-.24),vec2(.42,-.02)))-.075);\n  icon=min(icon,min(stroke(p,vec2(.06,.11),vec2(-.34,.69)),stroke(p,vec2(.06,.11),vec2(.41,.68)))-.098);\n  float on=step(.65,base.g);\n  vec3 lens=mix(vec3(.094,.131,.174),base,.16*on);\n  c=mix(lens,base*1.53,on*(1.-smoothstep(-a,a,icon)));\n  c+=on*base*.31*smoothstep(.2,.84,a+dist*.017);\n }else if(id==10){\n  float rim=length(tex-.5);if(rim>.48)discard;\n  vec2 grid=tex*19.;\n  float led=(1.-smoothstep(.24,.51,length(fract(grid)-.5)))*(1.-smoothstep(.2,1.,fwidth(grid.x)));\n  c=base*(1.3-.52*rim+.22*led)+.19*pow(max(0.,1.-length(tex-vec2(.38,.29))),7.);\n  c=mix(c,vec3(.17,.18,.24),smoothstep(.41,.48,rim));\n }else if(id==14){\n  c=base*1.24;\n }else if(id==16){\n  vec2 q=tex-.5;\n  float r=length(q);\n  float aa=fwidth(r)*18.;\n  float rings=smoothstep(.23,.32,abs(fract(r*18.)-.5));\n  c=base*(1.2+.6*rings*(1.-smoothstep(.15,.68,aa)));\n  if(max(abs(q.x),abs(q.y))>.458||abs(q.x)<.009||abs(q.y)<.009)c=vec3(.38,.38,.44);\n }else if(id==17){\n  float panel=abs(fract(tex.x*9.)-.5);\n  float rib=1.-smoothstep(.477,.499,panel);\n  c=light*mix(vec3(.29,.32,.41),base,rib)*(.76+.24*tex.y);\n  c+=.05*vec3(.97,.88,.79)*step(.81,tex.y);\n }else if(id==15){\n  c=base*light;\n }else if(id==2){\n  c=light*base;\n  c+=.18*pow(max(0.,dot(reflect(normalize(v),n),normalize(vec3(-.48,-.51,.72)))),18.);\n }else c=base*light;\n if(id==1||id==12){\n  vec2 w=mat2(.615661,.788011,-.788011,.615661)*pos.xy+vec2(20.,-15.);\n  float shade=texture(shadows,.5+w/144.).r;\n  c*=mix(vec3(1.),vec3(.615,.65,.79),shade);\n }\n if(id!=1&&id!=12)c*=.8+.2*smoothstep(.55,5.,pos.z);\n if(body.w>0. && (id==1||id==12||id==2)){\n  vec3 axis=head-body.xyz;\n  float k=clamp(dot(pos.xy-body.xy,axis.xy)/max(.0001,dot(axis.xy,axis.xy)),0.,1.);\n  vec3 d=body.xyz+axis*k-pos;\n  float lift=max(0.,d.z);\n  float penumbra=.028+.12*lift;\n  float width=mix(.175,.032,smoothstep(.03,.36,k));\n  float ink=1.-smoothstep(width*.34,width+penumbra,length(d.xy+vec2(.13,.08)*lift));\n  float core=1.-smoothstep(.025,.225+penumbra,length(pos.xy-body.xy));\n  c*=1.-vec3(.66,.64,.52)*max(ink,core)*body.w*exp(-1.4*lift)*smoothstep(-.17,0.,d.z);\n }\n float haze=.088*smoothstep(4.,39.,dist)+.39*smoothstep(35.,145.,dist);\n c=mix(c,vec3(.914,.801,.9),haze*(id==69?.58:1.));\n f=vec4(c,1.);\n}\n","sky":"in vec2 point;\nuniform sampler2D clouds;\nuniform vec2 pan;\nuniform vec2 aspect;\nout vec4 f;\nvoid main(){\n vec2 p=vec2(mix(.302,.5,aspect.x),mix(.645,.7,aspect.x))+(point-.5)*vec2(mix(.39,.96,aspect.x),mix(-1.24,-.98,aspect.x))+vec2(pan.x,pan.y*.19);p.x=1.-abs(1.-abs(p.x));\n vec3 c=texture(clouds,clamp(p,.002,.998)).rgb;\n f=vec4(c,1.);\n}\n","quad":"out vec2 point;\nvoid main(){\n point=vec2(gl_VertexID==1?2.:0.,gl_VertexID==2?2.:0.);\n gl_Position=vec4(point*2.-1.,0.,1.);\n}\n","post":"in vec2 point;\nuniform sampler2D beauty;\nuniform vec2 screen;\nout vec4 f;\nvoid main(){\n vec2 p=point-.5;\n float edge=dot(p,p);\n vec2 u=point+p*(edge-.17)*.024;\n float unit=min(screen.x,screen.y)/825.;\n vec2 pix=unit/screen;\n vec3 c=texture(beauty,u).rgb;\n vec3 bloom=vec3(0);\n vec2 d=vec2(.94,.34);\n for(int i=0;i<12;i++){\n  float a=(float(i)+.5)/12.;\n  d=mat2(-.737,.676,-.676,-.737)*d;\n  bloom+=max(texture(beauty,u+pix*d*(5.+27.*a)).rgb-.67,vec3(0));\n }\n vec2 shift=p*pix*edge*5.;\n c.r=mix(c.r,texture(beauty,u+shift).r,.23);\n c.b=mix(c.b,texture(beauty,u-shift).b,.23);\n c+=bloom*.026;\n c=c*vec3(.996,.976,.987)+vec3(.029,.021,.046);\n c*=1.02-.29*edge;\n c+=.018*(fract(52.982*fract(dot(gl_FragCoord.xy,vec2(.06711,.005837))))-.5);\n f=vec4(c,1.);\n}\n"};
 files.cloud="crossing-sky.webp";files.front="crossing-front.webp";files.cast="crossing-cast.webp";
 [files.buildings,files.roads]=await Promise.all(["crossing-buildings.bin","crossing-streets.bin"].map(async path=>{const r=await fetch(path,{priority:"low"});if(!r.ok)throw Error(path);return r.arrayBuffer()}));
 // Keep the photo poster for first paint, reflective finishes and WebGL fallback.
