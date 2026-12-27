@@ -419,55 +419,48 @@ function launch(env,cam,f,pose,dx,dy,prior){
  const motion=trajectory(env,p,q,v,omega,[Math.cos(a),-Math.sin(a),0]);
  const first=motion.next().value;
  const {path,hits}=first;
- const session={cam,start:p,prior,path,hits,motion};
+ // A rethrow has its own launch position but keeps the first hover point.
+ const session={home:prior?.home||p.slice(),rethrow:!!prior,path,hits,motion};
  return session;
 }
 function tracking(env,s,sample,x,y,returning,goal){
  const base=view(x,y,innerWidth/innerHeight);
  const t=returning;
- let p=sample.p,q=sample.q;
- const entering=s.prior?1:smooth01(sample.age/.27);
- const blend=entering*(1-smooth01((t-.72)/.28));
- if(t>0){
-  // Follow the outgoing route back, lifting off before crossing street furniture.
-  const u=smooth01(t),d=s.path.findIndex(v=>v.landed);
-  const count=Math.max(1,d<0?s.path.length:d);
-  const at=(1-u)*(count-1),i=Math.floor(at);
-  const rail=mix3(s.path[i].p,s.path[Math.min(i+1,count-1)].p,at-i);
-  p=mix3(sample.p,rail,smooth01(t/.32));
-  p[2]+=1.2*Math.sin(Math.PI*t);
-  p=mix3(p,s.start,smooth01((t-.68)/.32));
-  q=spinPose.settle(q,compose(basis(base.a,base.b),goal),u)
- }
+ const entering=s.rethrow?1:smooth01(sample.age/.30);
+ const exit=1-smooth01((t-.61)/.39);
+ const blend=entering*exit;
+ // A single eased segment, independent of bounces, holds and previous throws.
+ const p=t>0?mix3(sample.p,s.home,t):sample.p;
+ const q=t>0?spinPose.settle(sample.q,compose(basis(base.a,base.b),goal),t):sample.q;
  const O=sum(p,rot(q,origin));
  // Track the centre of mass more closely so the neck does not steer the camera.
  const pivot=mix3(p,O,.23),delta=sum(pivot,base.eye,-1);
  const reach=Math.hypot(delta[0],delta[1]),d=Math.max(.001,reach);
  const alpha=Math.atan2(delta[0],delta[1]);
  const bearing=base.a+Math.atan2(Math.sin(alpha-base.a),Math.cos(alpha-base.a));
- // Dolly partway down the street, leaving room to see what the instrument hits.
- const run=Math.max(0,reach-5)*blend;
- const pull=run*.55;
+ // Scale all three camera translations together. Meter zoom from the
+ // original distance so the extra separation cannot cause more zoom.
+ const follow=.5,run=Math.max(0,reach-5)*blend;
+ const travel=run*.55, lift=Math.min(5.1,(reach-travel)*.26)*blend;
+ const pull=travel*follow;
  const eye=sum(base.eye,[delta[0]/d,delta[1]/d,0],pull);
- eye[2]+=Math.min(5.1,(reach-pull)*.26)*blend;
+ eye[2]+=lift*follow;
  const dist=Math.hypot(reach-pull,pivot[2]-eye[2]);
- const slip=base.ar<1?.13:.31;
- const aim=s.prior?blend:smooth01(sample.age/.235)*(1-smooth01((t-.72)/.28));
- const chase=aim*(1-slip+slip*smooth01((d-1)/12));
- // Keep a little horizontal travel in frame, especially on a side throw.
- const lead=(bearing-base.a)*(base.ar<1?.048:.11)*blend*(1-smooth01((sample.age-1.15)/1.35));
- // Keep the wider view when hanging back instead of cancelling it with zoom.
- const target=Math.max(base.t,(dist-.12*run)*(base.ar<1?.53:.34));
- const focal=base.t+(target-base.t)*blend;
- // Let the throw move off centre, bounded by the current field of view.
- const room=smooth01((d-1)/6)*blend;
- const slack=(angle,mag)=>room*.28*Math.tanh(.40*angle*mag)/mag;
- const a=base.a+(bearing-base.a)*chase-lead/Math.max(1,dist*.42)-slack(bearing-base.a,focal);
- const targetPitch=Math.atan2(pivot[2]-eye[2],reach-pull);
- const b=base.b+(targetPitch-base.b)*(chase+(aim-chase)*smooth01((base.ar-1.4)/.8)*.50)-slack(targetPitch-base.b,focal*base.ar);
+ const refDistance=Math.hypot(reach-travel,delta[2]-lift);
+ const target=Math.max(base.t,(refDistance-.12*run)*(base.ar<1?.53:.34));
+ const focal=base.t+(target-base.t)*blend*follow;
+ // Only pan beyond half strength if the subject approaches a frame edge.
+ const aim=(s.rethrow?1:smooth01(sample.age/.235))*exit*(2-exit);
+ const pitch=Math.atan2(pivot[2]-eye[2],reach-pull);
+ function track(angle,mag){
+  const room=Math.atan(.55/mag);
+  return aim*(angle-room*Math.tanh((1-follow)*angle/room))
+ }
+ const a=base.a+track(bearing-base.a,focal);
+ const b=base.b+track(pitch-base.b,focal*base.ar);
  const orientation=basis(a,b);
  const pose=compose(inv(orientation),q);
- return {a,b,eye,t:focal,p,q,O,pose,blend,dist,ar:base.ar,
+ return {a,b,eye,t:focal,home:s.home,p,q,O,pose,blend,dist,ar:base.ar,
   tail:sum(O,rot(q,[-.29,0,0])),head:sum(O,rot(q,[.46,0,0]))};
 }
 function prepareProjection(packet,m,width,height){
@@ -706,7 +699,7 @@ if(!studio){
    const s=f.world;
    if(!scene?.env||active!==s)return null;
    const sample=held&&s.last?s.last.sample:f.sample;
-   const t=f.phase==='return'?smooth01(f.rise/1.65):0;
+   const t=f.phase==='return'?smooth01(f.rise/riseTime):0;
    const c=tracking(scene.env,s,sample,x,y,t,goal);
    if(held){
     if(s.last)Object.assign(c,s.last.camera);

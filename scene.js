@@ -770,7 +770,7 @@ connectFinish('home',()=>({color:homeColor,wood:homeWood,muted:pluck.isMuted()})
 // release after braking still only rotates it. All velocities are px/s.
 // Motion is integrated on the near plane with depth in camera-distance
 // units. Project both the model and its contact shadow toward the crossing.
-const gravity=9.80665,restTime=1.6,riseTime=1.65;
+const gravity=9.80665,restTime=1.6,riseTime=3;
 let flight=null;
 function toss(vx,vy,distance){
   const w=stage.clientWidth,speed=Math.hypot(vx,vy);
