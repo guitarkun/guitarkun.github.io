@@ -205,13 +205,19 @@ function framingFor(m,corners,bounds){
 // Match the projected triangles, including the cutaways and edge-on poses.
 // Only run at contact. The shader's perspective divisor is positive throughout
 // this model, so scaling each vector by its own depth preserves edge signs.
-function hitSurface(meshes,m,zoom,u,v){
+function hitSurface(meshes,m,zoom,u,v,clip){
   const ax=zoom*1.76,ay=zoom*2.816;
   for(const mesh of meshes){
     const {xyz,idx,translation:[ox,oy,oz]}=mesh;
     const xy=mesh.xy??=new Float32Array(xyz.length/3*2);
     for(let i=0,j=0;i<xyz.length;i+=3){
       const x=xyz[i]+ox,y=-xyz[i+2]-oz,z=xyz[i+1]+oy;
+      if(clip){
+        const w=clip[3]*x+clip[7]*y+clip[11]*z+clip[15];
+        xy[j++]=clip[0]*x+clip[4]*y+clip[8]*z+clip[12]-u*w;
+        xy[j++]=clip[1]*x+clip[5]*y+clip[9]*z+clip[13]-v*w;
+        continue
+      }
       const w=1-.43*(m[2]*x+m[5]*y+m[8]*z);
       xy[j++]=ax*(m[0]*x+m[3]*y+m[6]*z)-u*w;
       xy[j++]=ay*(m[1]*x+m[4]*y+m[7]*z+.052)-v*w;
@@ -226,8 +232,8 @@ function hitSurface(meshes,m,zoom,u,v){
   }
   return false;
 }
-async function openModel(canvas,source) {
-  const gl=canvas.getContext('webgl',{antialias:true,alpha:true,premultipliedAlpha:true});
+async function openModel(canvas,source,street=null) {
+  const gl=street||canvas.getContext('webgl',{antialias:true,alpha:true,premultipliedAlpha:true});
   if(!gl) throw Error('WebGL unavailable');
   const {binary,jsonLength,asset}=source||await readGuitarkun();
   function bytes(i){
@@ -238,10 +244,21 @@ async function openModel(canvas,source) {
   const path=URL.createObjectURL(new Blob([bytes(asset.images[0].bufferView)],{type:'image/png'}));
   maple.src=path;
   const decoded=maple.decode().finally(()=>URL.revokeObjectURL(path));
+  const vao=street?gl.createVertexArray():null;
+  function shaderText(src){
+    if(!street)return src;
+    if(src===vertexSource){
+      return '#version 300 es\n'+src.replaceAll('attribute ','in ').replaceAll('varying ','out ')
+       .replace('uniform float framing;', 'uniform mat4 worldClip;')
+       .replace(/  float lens=[^}]+/, '  vec3 local=pos+offset; gl_Position=worldClip*vec4(local.x,-local.z,local.y,1.);');
+    }
+    return '#version 300 es\nout highp vec4 fragColor;\n'+src.replaceAll('varying ','in ').replaceAll('texture2D(','texture(')
+      .replace('gl_FragColor','fragColor').replace('*alpha,alpha);','*alpha,alpha<1.?alpha:0.);');
+  }
   const program=gl.createProgram();
   for(const [stage,src] of [[gl.VERTEX_SHADER,vertexSource],[gl.FRAGMENT_SHADER,fragmentSource]]){
     const shader=gl.createShader(stage);
-    gl.shaderSource(shader,src);
+    gl.shaderSource(shader,shaderText(src));
     gl.compileShader(shader);
     // Check link status once, after the texture decode, to avoid GPU stalls.
     gl.attachShader(program,shader);
@@ -250,22 +267,23 @@ async function openModel(canvas,source) {
   await decoded;
   if(!gl.getProgramParameter(program,gl.LINK_STATUS))throw Error(gl.getProgramInfoLog(program));
   gl.useProgram(program);
+  if(street){gl.bindVertexArray(vao);gl.activeTexture(gl.TEXTURE4)}
   const uniforms={};
-  for(const name of ['rotation','framing','offset','paint','kind','wood','coat','shell','city','spread','priorPaint','priorCoat']) uniforms[name]=gl.getUniformLocation(program,name);
+  for(const name of ['rotation','framing','worldClip','offset','paint','kind','wood','coat','shell','city','spread','priorPaint','priorCoat']) uniforms[name]=gl.getUniformLocation(program,name);
   const slots=['pos','normal','uv'].map(name=>gl.getAttribLocation(program,name));
   gl.bindTexture(gl.TEXTURE_2D,gl.createTexture());
   gl.texImage2D(gl.TEXTURE_2D,0,gl.RGBA,gl.RGBA,gl.UNSIGNED_BYTE,maple);
   for(const key of [gl.TEXTURE_WRAP_S,gl.TEXTURE_WRAP_T])gl.texParameteri(gl.TEXTURE_2D,key,gl.CLAMP_TO_EDGE);
   gl.texParameteri(gl.TEXTURE_2D,gl.TEXTURE_MIN_FILTER,gl.LINEAR);
-  gl.uniform1i(uniforms.wood,0);
+  gl.uniform1i(uniforms.wood,street?4:0);
   // Upload the existing Shibuya photo only when the mirror finish is used.
   // The neutral pixel covers the rare case where the photo is still loading.
-  gl.activeTexture(gl.TEXTURE1);
+  gl.activeTexture(street?gl.TEXTURE5:gl.TEXTURE1);
   gl.bindTexture(gl.TEXTURE_2D,gl.createTexture());
   gl.texImage2D(gl.TEXTURE_2D,0,gl.RGBA,1,1,0,gl.RGBA,gl.UNSIGNED_BYTE,new Uint8Array([148,156,178,255]));
   for(const key of [gl.TEXTURE_WRAP_S,gl.TEXTURE_WRAP_T])gl.texParameteri(gl.TEXTURE_2D,key,gl.CLAMP_TO_EDGE);
   gl.texParameteri(gl.TEXTURE_2D,gl.TEXTURE_MIN_FILTER,gl.LINEAR);
-  gl.uniform1i(uniforms.city,1);
+  gl.uniform1i(uniforms.city,street?5:1);
   const sky=document.querySelector('img.sky');
   let reflected='',lastPose;
   function reflectSky(){
@@ -333,23 +351,27 @@ async function openModel(canvas,source) {
     if(canvas.width!==width){canvas.width=width;canvas.height=Math.round(width/1.6)}
     gl.viewport(0,0,canvas.width,canvas.height);
   }
-  resize();
-  new ResizeObserver(resize).observe(canvas);
+  if(street)gl.bindVertexArray(null);
+  else{resize();new ResizeObserver(resize).observe(canvas)}
   for(const item of list){
     item.slot=source?.coating?.surfaces.indexOf(item.material)??-1;
     item.coated=item.slot>=0;
   }
   const coated=list.filter(item=>item.coated),opaque=list.filter(item=>!item.coated);
   const plain=[0,0,0];
-  const render=(pose,bounds)=>{
+  const render=(pose,bounds,clip)=>{
+    if(street){
+      gl.useProgram(program);gl.bindVertexArray(vao);gl.activeTexture(gl.TEXTURE5);
+      gl.uniformMatrix4fv(uniforms.worldClip,false,clip)
+    }
     lastPose=pose;
     const weights=source?.coating?.weights||plain;
     const wash=source?.coating?.wash;
     if(weights[1]||wash?.from.weights[1])reflectSky();
-    gl.clear(gl.COLOR_BUFFER_BIT|gl.DEPTH_BUFFER_BIT);
+    if(!street)gl.clear(gl.COLOR_BUFFER_BIT|gl.DEPTH_BUFFER_BIT);
     const matrix=poseMatrix(pose);
     gl.uniformMatrix3fv(uniforms.rotation,false,matrix);
-    gl.uniform1f(uniforms.framing,framingFor(matrix,corners,bounds));
+    if(!street)gl.uniform1f(uniforms.framing,framingFor(matrix,corners,bounds));
     function drawItem(item){
       gl.uniform3fv(uniforms.coat,item.coated?weights:plain);
       gl.uniform1f(uniforms.spread,item.coated&&wash?wash.radius:0);
@@ -384,15 +406,17 @@ async function openModel(canvas,source) {
       gl.colorMask(true,true,true,true);
       gl.depthFunc(gl.EQUAL);
       gl.enable(gl.BLEND);
-      gl.blendFunc(gl.ONE,gl.ONE_MINUS_SRC_ALPHA);
+      if(street)gl.blendFuncSeparate(gl.ONE,gl.ONE_MINUS_SRC_ALPHA,gl.ZERO,gl.ZERO);else gl.blendFunc(gl.ONE,gl.ONE_MINUS_SRC_ALPHA);
       coated.forEach(drawItem);
       gl.disable(gl.BLEND);
       gl.depthFunc(gl.LESS);
     }else list.forEach(drawItem);
   };
+  if(street)return render;
   const onSky=()=>{if(lastPose&&source?.coating?.weights[1])render(lastPose)};
   sky?.addEventListener('load',onSky);
   canvas.addEventListener('webglcontextlost',()=>sky?.removeEventListener('load',onSky),{once:true});
+  render.hitWorld=(clip,x,y)=>hitSurface(surfaces,null,1,2*x-1,1-2*y,clip);
   render.hit=(x,y)=>{
     if(!lastPose)return false;
     const rect=canvas.getBoundingClientRect(),matrix=poseMatrix(lastPose);

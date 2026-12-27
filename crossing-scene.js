@@ -13,7 +13,8 @@ https://www.openstreetmap.org/copyright
 (async()=>{
 "use strict";
 // Local coordinates in metres, forward axis towards the shopping streets.
-function crossing(terrain,buildings){
+// Local coordinates in metres, forward axis towards the shopping streets.
+function crossing(terrain,buildings,crowns,trunks){
  const mesh=[],pi=Math.PI;
  let seed=1967;
  const rnd=()=>((seed=Math.imul(1664525,seed)+1013904223>>>0)/4294967296);
@@ -122,7 +123,9 @@ function crossing(terrain,buildings){
   const [x,y]=xy(e,n);
   const tilt=Math.atan2(-x,y),cs=Math.cos(tilt),sn=Math.sin(tilt);
   const crown=Math.min(h*.365,Math.max(r,.31*h)),cy=h-crown;
+  const start=mesh.length;crowns.push([x,y,cy,r,crown,ground-.1,(.135+r*.055)*.5]);
   pole(x,y,ground-.1,cy-ground+.21,.135+r*.055,[.334,.259,.307]);
+  trunks.push([start,mesh.length]);
   for(let j=0;j<74;j++){
    let a=rnd()*2*pi,b=2*rnd()-1,dist=Math.sqrt(1-b*b)*Math.sqrt(rnd())*.855;
    let p=x+r*dist*Math.cos(a),q=y+r*dist*Math.sin(a),z=cy+crown*b*.844;
@@ -155,6 +158,334 @@ function crossing(terrain,buildings){
  const out=new Float32Array(mesh.length+city.length);out.set(mesh);out.set(city,mesh.length);return out
 }
 
+// World axes: X across the crossing, Y into the street, Z up. Units are metres.
+const sum=(a,b,k=1)=>[a[0]+b[0]*k,a[1]+b[1]*k,a[2]+b[2]*k];
+const mul=(a,k)=>[a[0]*k,a[1]*k,a[2]*k];
+const dot=(a,b)=>a[0]*b[0]+a[1]*b[1]+a[2]*b[2];
+const cross=(a,b)=>[a[1]*b[2]-a[2]*b[1],a[2]*b[0]-a[0]*b[2],a[0]*b[1]-a[1]*b[0]];
+const len=a=>Math.sqrt(dot(a,a));
+const norm=a=>mul(a,1/(len(a)||1));
+const mix3=(a,b,t)=>sum(mul(a,1-t),b,t);
+const rot=(q,p)=>sum(p,cross(q,sum(cross(q,p),p,q[3])),2);
+function compose(a,b){
+ const xyz=sum(sum(cross(a,b),b,a[3]),a,b[3]);
+ const w=a[3]*b[3]-dot(a,b),l=Math.sqrt(dot(xyz,xyz)+w*w)||1;
+ return [xyz[0]/l,xyz[1]/l,xyz[2]/l,w/l];
+}
+const inv=q=>[-q[0],-q[1],-q[2],q[3]];
+const turn=(axis,r)=>[...mul(axis,Math.sin(r*.5)),Math.cos(r*.5)];
+const I=[1,0,0],J=[0,1,0],K=[0,0,1];
+const basis=(a,b)=>compose(turn(K,-a),turn(I,Math.PI/2+b));
+const smooth01=x=>{x=Math.min(1,Math.max(0,x));return x*x*(3-2*x)};
+const origin=[.184,0,-.007]; // v02 origin relative to body-weighted centre of mass
+const shape=[];
+function bead(x,y,z,r){shape.push([...sum(origin,[x,y,z]),r])}
+// Multiple contact points along the rim, both horns, fretboard and tuners.
+for(const [x,lower,upper] of [[-.466,-.073,.099],[-.419,-.122,.127],[-.35,-.136,.121],[-.28,-.11,.094],[-.21,-.086,.081],[-.148,-.082,.093],[-.092,-.095,.122]]){
+ for(let i=0;i<5;i++)bead(x,lower+(upper-lower)*i/4,0,.030);
+}
+bead(-.054,.142,0,.024);bead(-.35,-.09,.025,.017);
+for(let i=0;i<16;i++)bead(-.127+i*.04,0,.02,i>=12?.027:.022);
+bead(.477,-.011,.017,.023);bead(.39,.041,.018,.018);
+function relative(q){
+ const a=rot(q,I),b=rot(q,J),c=rot(q,K);
+ return shape.map(([x,y,z,r])=>[a[0]*x+b[0]*y+c[0]*z,a[1]*x+b[1]*y+c[1]*z,a[2]*x+b[2]*y+c[2]*z,r])
+}
+function surface(a,b,c,id){
+ const u=sum(b,a,-1),v=sum(c,a,-1),n=norm(cross(u,v));
+ if(dot(n,n)<.5)return null;
+ const tri={p:[a,b,c],n,id,edges:[]};
+ for(let i=0;i<3;i++){
+  const e=sum(tri.p[(i+1)%3],tri.p[i],-1);
+  tri.edges.push({e,side:cross(n,e),len2:dot(e,e)});
+ }
+ return tri
+}
+function closest(t,p){
+ let ds=Infinity,best;
+ for(let i=0;i<3;i++){
+  const a=t.p[i],{e,side,len2}=t.edges[i],ap=sum(p,a,-1);
+  if(dot(side,ap)>=0)continue;
+  const d=sum(ap,e,-Math.max(0,Math.min(1,dot(ap,e)/len2))),r2=dot(d,d);
+  if(r2<ds){ds=r2;best=d}
+ }
+ if(best)return best;
+ return mul(t.n,dot(t.n,sum(p,t.p[0],-1)))
+}
+function* buildIndex(mesh,crowns,trunks){
+ const cells=new Map(),cell=3;
+ const key=(i,j)=>i*1024+j;
+ function add(o,x,y,X,Y,lo,hi){
+  Object.assign(o,{x,y,X,Y,lo,hi});
+  for(let i=Math.floor(x/cell);i<=Math.floor(X/cell);i++)for(let j=Math.floor(y/cell);j<=Math.floor(Y/cell);j++){
+   const k=key(i,j);
+   if(!cells.has(k))cells.set(k,[]);
+   cells.get(k).push(o)
+  }
+ }
+ for(let i=0;i<mesh.length;i+=27){
+  if(i&&i%(27*320)===0)yield;
+  const id=mesh[i+5];
+  if(id===11||id===2&&trunks.some(([a,b])=>i>=a&&i<b))continue;
+  const x=Math.min(mesh[i],mesh[i+9],mesh[i+18]),X=Math.max(mesh[i],mesh[i+9],mesh[i+18]);
+  const y=Math.min(mesh[i+1],mesh[i+10],mesh[i+19]),Y=Math.max(mesh[i+1],mesh[i+10],mesh[i+19]);
+  const z=Math.min(mesh[i+2],mesh[i+11],mesh[i+20]),Z=Math.max(mesh[i+2],mesh[i+11],mesh[i+20]);
+  if(z>17||Z<-.75||x>105||X< -105||Y< -10||y>115)continue;
+  const point=j=>[mesh[j],mesh[j+1],mesh[j+2]];
+  const t=surface(point(i),point(i+9),point(i+18),id);
+  if(t)add(t,x,y,X,Y,z,Z)
+ }
+ // Replace transparent leaf sprites with a soft envelope, never solid billboards.
+ for(const [x,y,z,r,h,base,w] of crowns){
+  add({id:'leaves',center:[x,y,z],r,h},x-r,y-r,x+r,y+r,z-h,z+h);
+  add({id:'trunk',center:[x,y,z],r:w},x-w,y-w,x+w,y+w,base,z+.11)
+ }
+ let stamp=0;
+ function near(p,r,vertical=r){
+  const [x,y,z]=p,a=[];
+  stamp++;
+  for(let i=Math.floor((x-r)/cell);i<=Math.floor((x+r)/cell);i++)for(let j=Math.floor((y-r)/cell);j<=Math.floor((y+r)/cell);j++){
+   const group=cells.get(key(i,j));if(!group)continue;
+   for(const t of group){
+    if(t.stamp===stamp||x<t.x-r||x>t.X+r||y<t.y-r||y>t.Y+r||z<t.lo-vertical||z>t.hi+vertical)continue;
+    t.stamp=stamp;a.push(t);
+   }
+  }
+  return a;
+ }
+ function ground(x,y,below=4,local=null){
+  let z=-.52,n=K;
+  for(const t of local||near([x,y,0],.01,18)){
+   if(x<t.x||x>t.X||y<t.y||y>t.Y)continue;
+   if(!t.n||Math.abs(t.n[2])<.72)continue;
+   const d=dot(t.n,sum(t.p[0],[x,y,0],-1))/t.n[2];
+   if(d<=z||d>below)continue;
+   if(t.edges.every(({side},i)=>dot(side,sum([x,y,d],t.p[i],-1))>=-1e-6)){
+    z=d;n=t.n[2]<0?mul(t.n,-1):t.n
+   }
+  }
+  return {z,n}
+ }
+ return {near,ground}
+}
+async function prepareIndex(mesh,crowns,trunks,g){
+ const iterator=buildIndex(mesh,crowns,trunks);
+ for(;;){
+  const at=performance.now();
+  do{
+   const step=iterator.next();
+   if(step.done)return step.value;
+  }while(performance.now()-at<4);
+  await new Promise(r=>requestAnimationFrame(r));
+  if(g.isContextLost())return null;
+ }
+}
+function collision(list,p,points,v){
+ let best=null,deep=0;
+ for(const t of list){
+  if(t.n&&Math.abs(dot(t.n,sum(p,t.p[0],-1)))>.735)continue;
+  for(const r of points){
+   const x=p[0]+r[0],y=p[1]+r[1],z=p[2]+r[2],radius=r[3];
+   if(x<t.x-radius||x>t.X+radius||y<t.y-radius||y>t.Y+radius||z<t.lo-radius||z>t.hi+radius)continue;
+   let delta,normal;
+   if(t.center){
+    const u=x-t.center[0],w=y-t.center[1],h=t.h?z-t.center[2]:0;
+    const m=t.h?t.r/t.h:1;
+    delta=t.r+radius-Math.sqrt(u*u+w*w+h*h*m*m);
+    if(delta<=deep)continue;
+    normal=norm([u,w,h*m*m]);
+   }else{
+    const diff=closest(t,[x,y,z]),d2=dot(diff,diff);
+    if(d2>=radius*radius)continue;
+    const d=Math.sqrt(d2);delta=radius-d;
+    if(delta<=deep)continue;
+    normal=d>1e-7?mul(diff,1/d):mul(t.n,dot(v,t.n)>0?-1:1);
+   }
+   deep=delta;best={delta,normal,r:sum(r,normal,-radius),id:t.id}
+  }
+ }
+ return best
+}
+// Integrate at 120 Hz with smaller steps for fast tips. The same samples
+// feed Web Audio, so a dropped render frame cannot postpone a collision.
+function* trajectory(env,p,q,v,w,right=I){
+ const start=p;
+ const path=[],hits=[],events=[];
+ let travel=0,landed=0,rest=0,settle=null,pts=relative(q),last=-1;
+ const touching=(p,pts)=>collision(env.near(p,.74),p,pts,v);
+ const band=id=>id==='leaves'||id==='trunk'?id:id>=20?'building':id===1||id===12?'street':'fixture';
+ for(let tick=1;tick<=720;tick++){
+  const age=tick/120;
+  if(settle){
+   const f=smooth01((tick-settle.at)/46);
+   q=spinPose.settle(settle.from,settle.to,f);
+   pts=relative(q);
+   // Constrain the lowest part against the road directly below each sample.
+   p=[p[0],p[1],Math.max(...pts.map(r=>env.ground(p[0]+r[0],p[1]+r[1],p[2]+.26,settle.local).z-r[2]+r[3]))];
+   for(let k=0;k<4;k++){
+    const hit=touching(p,pts);if(!hit)break;
+    p=sum(p,hit.normal,hit.delta+.0002)
+   }
+   if(f===1)rest=age;
+  }else{
+   const steps=Math.max(1,Math.ceil((len(v)+.72*len(w))/(120*.014)));
+   const dt=1/(120*steps);
+   const free=!env.near(p,.74+len(v)/120+.001).length;
+   if(free){
+    p=sum(p,v,1/120);p[2]-=4.903325/14400;v[2]-=9.80665/120;
+    const omega=len(w);
+    if(omega){q=compose(turn(mul(w,1/omega),omega/120),q);travel+=omega/120}
+    w=mul(w,Math.exp(-.58/120));
+   }
+   for(let j=0;!free&&j<steps;j++){
+    p=sum(p,v,dt);p[2]-=4.903325*dt*dt;v[2]-=9.80665*dt;
+    const omega=len(w),a=omega*dt;
+    if(a>0){q=compose(turn(mul(w,1/omega),a),q);travel+=a}
+    w=mul(w,Math.exp(-.58*dt));
+    const list=env.near(p,.74);
+    if(!list.length)continue;
+    pts=relative(q);
+    for(let loop=0;loop<4;loop++){
+     const hit=collision(list,p,pts,v);
+     if(!hit)break;
+     const {normal:n,r,delta,id}=hit,kind=band(id);
+     p=sum(p,n,delta+.00015);
+     const vel=sum(v,cross(w,r)),speed=-dot(vel,n);
+     if(speed<=0)continue;
+     const ground=n[2]>.68&&kind!=='leaves'&&kind!=='trunk';
+     const leaf=kind==='leaves',bounce=leaf?.13:ground?.23:.46;
+     // Contact impulse about the mass centre, with a dissipative tangential impulse.
+     const arm=cross(r,n),ii=15;
+     const impulse=(1+(speed>.8?bounce:0))*speed/(1+ii*dot(arm,arm));
+     const tangent=sum(vel,n,speed),friction=Math.min(impulse*(ground?.68:.38),len(tangent)/(1+ii*dot(r,r)));
+     const kick=sum(mul(n,impulse),norm(tangent),-friction);
+     v=sum(v,kick);w=sum(w,cross(r,kick),ii);
+     if(speed>1.1&&age-last>.055){
+      const force=Math.min(1,speed/5)*(leaf?.42:1);
+      hits.push({age,force});events.push({age,kind,p:[...p],normal:n,contact:sum(p,r)});
+      last=age
+     }
+     // Dissipate the high-frequency flex of the neck after a rim hit.
+     if(speed>1.1){
+      const vn=dot(v,n);
+      v=sum(mul(v,leaf?.4:ground?.64:.69),n,Math.max(vn*.48,speed*bounce*.54)-vn*(leaf?.4:ground?.64:.69));
+      w=mul(w,Math.min(.68,20/(len(w)||1)));
+     }
+     if(!ground)continue;
+     if(!landed)landed=age;
+     const lateral=[v[0],v[1],0];
+     v=sum(v,norm(lateral),-Math.min(len(lateral),6*dt));
+     w=mul(w,Math.exp(-5*dt));
+     if((len(v)<.62&&len(w)<4.2&&age-landed>.15)||age>5.25){
+      const N=env.ground(p[0],p[1],p[2]+.24).n;
+      const front=rot(q,K),target=dot(front,N)<0?mul(N,-1):N;
+      const axis=cross(front,target),angle=Math.atan2(len(axis),dot(front,target));
+      settle={at:tick,local:env.near(p,1.2,2),from:q,to:compose(turn(norm(axis),angle),q)};
+      break
+     }
+    }
+    if(settle)break;
+   }
+  }
+  const d=len(sum(p,start,-1)),scale=.205+.795/(1+.22*d);
+  const pan=Math.min(1,Math.max(-1,dot(sum(p,start,-1),right)/(3+.77*d)));
+  path.push({age,p,q,scale,pan,x:0,y:0,z:1/scale-1,angle:travel,landed,phase:rest?'rest':settle?'roll':'air'});
+  if(tick%6===0||rest&&tick<6)yield {path,hits,events};
+  if(rest)break;
+ }
+ return {path,hits,events}
+}
+
+// One projection for the depth buffer, street, guitar, shadow and touch proxy.
+function view(x,y,ar){
+ const f=Math.min(1,Math.max(0,(ar-.54)/1.08));
+ return {eye:[x*2.15,y*1.15,1.13+y*.18],a:(-5+x*7.5)*Math.PI/180,
+  b:(24-7*f+y*6)*Math.PI/180,t:1/Math.tan(Math.min(116,50+59*f+Math.max(0,ar-1.84)*14)*Math.PI/360),ar}
+}
+function launch(env,cam,f,pose,dx,dy,prior){
+ const {eye,a,b,t,ar}=cam,forward=[Math.sin(a),Math.cos(a),0];
+ const distance=Math.max(.83,t*innerWidth/(1.76*f.w));
+ const q=prior?.q||compose(basis(a,b),pose);
+ let p=prior?.p||sum(sum(eye,forward,distance),rot(q,origin),-1);
+ if(!prior)p[2]=env.ground(p[0],p[1]).z+.90;
+ else p=[...p];
+ const speed=Math.hypot(dx,dy),power=Math.min(1,Math.max(0,(speed/f.unit-1.8)/3.2));
+ const up=Math.max(0,-dy/(speed||1)),side=dx/(speed||1);
+ const direction=a+side*1.13;
+ const range=speed?6+power*31:0;
+ const lift=speed?1.7+power*4.5+up*(2+power*2):0;
+ const v=[Math.sin(direction)*range,Math.cos(direction)*range,lift];
+ const omega=rot(basis(a,b),mul([dy/(speed||1),side,.05*side],Math.min(22,2*Math.PI*speed/f.w)));
+ const motion=trajectory(env,p,q,v,omega,[Math.cos(a),-Math.sin(a),0]);
+ const first=motion.next().value;
+ const {path,hits}=first;
+ const session={cam,start:p,prior,path,hits,motion};
+ return session;
+}
+function tracking(env,s,sample,x,y,returning,goal){
+ const base=view(x,y,innerWidth/innerHeight);
+ const t=returning;
+ let p=sample.p,q=sample.q;
+ const entering=s.prior?1:smooth01(sample.age/.22);
+ const blend=entering*(1-smooth01((t-.72)/.28));
+ if(t>0){
+  // Follow the outgoing route back, lifting off before crossing street furniture.
+  const u=smooth01(t),d=s.path.findIndex(v=>v.landed);
+  const count=Math.max(1,d<0?s.path.length:d);
+  const rail=s.path[Math.min(count-1,Math.floor((1-u)*count))].p;
+  p=mix3(sample.p,rail,smooth01(t/.32));
+  p[2]+=1.2*Math.sin(Math.PI*t);
+  p=mix3(p,s.start,smooth01((t-.68)/.32));
+  q=spinPose.settle(q,compose(basis(base.a,base.b),goal),u)
+ }
+ const O=sum(p,rot(q,origin));
+ const pivot=mix3(p,O,.55),delta=sum(pivot,base.eye,-1);
+ const reach=Math.hypot(delta[0],delta[1]),d=Math.max(.001,reach);
+ const alpha=Math.atan2(delta[0],delta[1]);
+ const bearing=base.a+Math.atan2(Math.sin(alpha-base.a),Math.cos(alpha-base.a));
+ // Dolly partway down the street, leaving room to see what the instrument hits.
+ const pull=Math.max(0,reach-5)*.67*blend;
+ const eye=sum(base.eye,[delta[0]/d,delta[1]/d,0],pull);
+ eye[2]+=Math.min(6,(reach-pull)*.37)*blend;
+ const dist=Math.hypot(reach-pull,pivot[2]-eye[2]);
+ const slip=base.ar<1?.15:.34;
+ const chase=blend*(1-slip+slip*smooth01((d-1)/12));
+ // Keep a little horizontal travel in frame, especially on a side throw.
+ const lead=(bearing-base.a)*(base.ar<1?.048:.11)*blend*(1-smooth01((sample.age-1.15)/1.35));
+ const a=base.a+(bearing-base.a)*chase-lead/Math.max(1,dist*.42);
+ const targetPitch=Math.atan2(pivot[2]-eye[2],reach-pull);
+ const b=base.b+(targetPitch-base.b)*chase;
+ const target=Math.max(base.t,dist*(base.ar<1?.56:.36));
+ const focal=base.t+(target-base.t)*blend;
+ const orientation=basis(a,b);
+ const pose=compose(inv(orientation),q);
+ return {a,b,eye,t:focal,p,q,O,pose,blend,dist,ar:base.ar,
+  tail:sum(O,rot(q,[-.29,0,0])),head:sum(O,rot(q,[.46,0,0]))};
+}
+function prepareProjection(packet,m,width,height){
+ const {f,camera:c}=packet;
+ const {O,q,pose,blend}=c;
+ const r=poseMatrix(pose),zoom=packet.zoom;
+ const mv=new Float32Array(16);
+ const axes=[rot(q,I),rot(q,J),rot(q,K),O];
+ const originDepth=Math.max(.18,dot(m[3],O)+m[3][3]);
+ for(let i=0;i<4;i++){
+  const p=axes[i],last=i===3?1:0;
+  const lens=last?1:-.43*r[i*3+2];
+  const home=[(2*f.cx/width-1)*lens+(last?0:r[i*3])*1.76*zoom*f.w/width,
+   (1-2*f.cy/height)*lens+(last?.052:r[i*3+1])*1.76*zoom*f.w/height,
+   last?.78:-.53*r[i*3+2],lens];
+  for(let j=0;j<4;j++){
+   const raw=dot(m[j],p)+last*m[j][3];
+   mv[i*4+j]=raw*blend+home[j]*originDepth*(1-blend)
+  }
+ }
+ packet.clip=mv;
+ const u=mv[12]/mv[15],v=mv[13]/mv[15];
+ const display=Math.min(1,Math.max(116/f.w,(1-blend)+blend*width*c.t/(1.76*f.w*originDepth)));
+ packet.rect=[(u+1)*width/2,(1-v)*height/2,display];
+}
+
 // Lightweight background pass. Geometry is generated once, independently of the avatar.
 async function shibuya(canvas,files){
  const g=canvas.getContext('webgl2',{antialias:false,alpha:false,depth:false,powerPreference:'low-power'});
@@ -168,7 +499,8 @@ async function shibuya(canvas,files){
   g.linkProgram(prog);return prog;
  };
  const scene=program(files.vert,files.frag),sky=program(files.quad,files.sky),post=program(files.quad,files.post);
- const geom=crossing(new Int16Array(files.roads),new Uint16Array(files.buildings));
+ const crowns=[],trunks=[];
+ const geom=crossing(new Int16Array(files.roads),new Uint16Array(files.buildings),crowns,trunks);
  const vao=g.createVertexArray();g.bindVertexArray(vao);
  g.bindBuffer(g.ARRAY_BUFFER,g.createBuffer());g.bufferData(g.ARRAY_BUFFER,geom,g.STATIC_DRAW);
  const vertexCount=geom.length/9;
@@ -209,13 +541,26 @@ async function shibuya(canvas,files){
   g.framebufferTexture2D(g.FRAMEBUFFER,g.COLOR_ATTACHMENT0,g.TEXTURE_2D,target,0);
   if(g.checkFramebufferStatus(g.FRAMEBUFFER)!==g.FRAMEBUFFER_COMPLETE)throw Error('Framebuffer');
  }
- function draw(x,y){
+ const body=u(scene,'body'),head=u(scene,'head'),focus=u(scene,'focus');
+ let player=null,ready=false;
+ async function bind(source){
+  if(studio||ready)return;
+  ready=true;
+  try{
+   const model=await openModel(canvas,source,g);
+   if(g.isContextLost())return;
+   const env=await prepareIndex(geom,crowns,trunks,g);
+   if(!env)return;
+   player={model,env}
+  }catch(e){console.warn('Street model fallback',e)}
+ }
+ function draw(x,y,packet){
   if(!width||!height)return;
   const ar=width/height,factor=clamp((ar-.54)/1.08);
-  const yaw=-5+x*7.5,tilt=mix(24,17,factor)+y*6;
-  const a=yaw*Math.PI/180,b=tilt*Math.PI/180,s=Math.sin(a),c=Math.cos(a),v=Math.cos(b),h=Math.sin(b);
-  const t=1/Math.tan(Math.min(116,mix(50,109,factor)+Math.max(0,ar-1.84)*14)*Math.PI/360);
-  const px=x*2.15,py=y*1.15,pz=1.13+y*.18;
+  const camera=packet?.camera||view(x,y,ar);
+  const {a,b,t,eye:[px,py,pz]}=camera;
+  const yaw=a*180/Math.PI,tilt=b*180/Math.PI;
+  const s=Math.sin(a),c=Math.cos(a),v=Math.cos(b),h=Math.sin(b);
   const row=(a,b,c,q=0)=>[a,b,c,q-a*px-b*py-c*pz];
   const m=[row(c*t,-s*t,0),row(-h*s*t*ar,-h*c*t*ar,v*t*ar),row(s*v*1.0001,c*v*1.0001,h*1.0001,-.14),row(s*v,c*v,h)];
   g.bindFramebuffer(g.FRAMEBUFFER,fb);g.clear(g.DEPTH_BUFFER_BIT);g.disable(g.DEPTH_TEST);
@@ -223,14 +568,25 @@ async function shibuya(canvas,files){
   g.drawArrays(g.TRIANGLES,0,3);
   g.useProgram(scene);g.bindVertexArray(vao);g.enable(g.DEPTH_TEST);
   g.uniformMatrix4fv(vp,false,Float32Array.from({length:16},(_,i)=>m[i%4][i>>2]));g.uniform3f(eye,px,py,pz);
+  if(packet){
+   const {tail,head:tip,dist,blend}=camera;
+   g.uniform4f(body,...tail,blend);
+   g.uniform3f(head,...tip);g.uniform1f(focus,dist*blend)
+  }else{
+   g.uniform4f(body,0,0,0,0);g.uniform1f(focus,0)
+  }
   g.drawArrays(g.TRIANGLES,0,vertexCount);
+  if(packet){
+   prepareProjection(packet,m,canvas.clientWidth,canvas.clientHeight);
+   player.model(camera.pose,null,packet.clip);
+  }
   g.bindVertexArray(null);g.disable(g.DEPTH_TEST);g.bindFramebuffer(g.FRAMEBUFFER,null);
   g.useProgram(post);g.uniform2f(screen,width,height);g.drawArrays(g.TRIANGLES,0,3);
  }
- return {resize,draw}
+ return {resize,draw,bind,get env(){return player?.env}}
 }
 
-const files={"vert":"in vec3 xyz;\nin vec2 uv;\nin float material;\nin vec3 tint;\nuniform mat4 vp;\nout vec3 pos;\nout vec2 tex;\nout vec3 base;\nflat out int id;\nvoid main(){\n pos=xyz;tex=uv;base=tint;id=int(material+.5);\n gl_Position=vp*vec4(pos,1.);\n}\n","frag":"in vec3 pos;\nin vec2 tex;\nin vec3 base;\nflat in int id;\nuniform vec3 eye;\nuniform vec2 screen;\nuniform vec2 look;\nuniform sampler2D clouds,tiles,shadows;\nout vec4 f;\n// Location and paint pitch fitted to the Tokyo aerial laser intensity, in metres.\n// The stripe normal differs from the crossing axis. Keep the two independent.\nfloat zebra(vec2 p,vec2 a,vec2 b,float width,vec2 freq,float phase,float first,float last,float splay){\n vec2 d=normalize(b-a);\n vec2 st=vec2(dot(p-a,d),dot(p-a,vec2(-d.y,d.x)));\n float stripe=dot(st,freq)-phase;\n float aa=clamp(.54*fwidth(stripe),.004,.53);\n float side=abs(st.y-splay*st.x)-width*.5;\n float end=max(first-.25-stripe,stripe-last-.25);\n float gate=1.-smoothstep(-aa,aa,max(side,end));\n float ink=1.-smoothstep(.245-aa,.245+aa,abs(fract(stripe+.5)-.5));\n return gate*mix(ink,.49,smoothstep(.15,.51,aa));\n}\nfloat noise(vec2 p){\n vec3 a=fract(vec3(p.xyx)*vec3(.1031,.103,.0973));\n a+=dot(a,a.yzx+33.33);\n return fract((a.x+a.y)*a.z);\n}\nfloat fb(vec2 p){\n vec2 i=floor(p),a=fract(p);\n a=a*a*(3.-2.*a);\n return mix(mix(noise(i),noise(i+vec2(1,0)),a.x),mix(noise(i+vec2(0,1)),noise(i+1.),a.x),a.y);\n}\nfloat grit(vec2 p){return fb(p)*.44+fb(p*2.1)*.28+fb(p*4.2)*.18+fb(p*8.4)*.1;}\nvoid main(){\n vec3 c;\n vec3 v=pos-eye;\n float dist=length(v);\n vec3 n=normalize(cross(dFdx(v),dFdy(v)));\n vec2 coord=gl_FragCoord.xy/screen;\n float sun=clamp(dot(n,normalize(vec3(-.72,-.47,.72))),0.,1.);\n vec3 light=mix(vec3(.75,.78,.93),vec3(1.21,1.08,.99),sun);\n if(id==1){\n  vec2 p=mat2(.615661,.788011,-.788011,.615661)*pos.xy+vec2(12.,-12.);\n  float line=zebra(p,vec2(-8.5,14.72),vec2(9.6,-11.58),9.55,vec2(1.1134,-.0808),.053,0.,34.,0.);\n  line=max(line,zebra(p,vec2(-22.4,-12.8),vec2(5.2,-18.7),6.25,vec2(1.108,-.0897),.376,0.,30.,0.));\n  line=max(line,zebra(p,vec2(-28.2,13.8),vec2(-31.2,-3.8),6.1,vec2(1.1114,-.0293),-.402,0.,19.,0.));\n  line=max(line,zebra(p,vec2(19.65,7.94),vec2(17.15,-9.86),8.15,vec2(1.1101,.0287),-.16,1.,19.,.046));\n  line=max(line,zebra(p,vec2(.3,21.6),vec2(14.5,18.4),8.8,vec2(1.1127,-.0098),.276,0.,15.,.019));\n  float rough=grit(p*1.4);\n  float lit=smoothstep(-.55,.55,pos.y-.36*pos.x-6.1+.9*(rough-.5));\n  float leaf=grit(p*.59);\n  lit=max(lit,smoothstep(.45,.68,leaf));\n  float grit1=noise(floor(p*245.))-.5;\n  vec3 asphalt=mix(vec3(.215,.22,.305),vec3(.49,.425,.465),lit)+.11*(rough-.5);\n  vec3 paint=mix(vec3(.65,.675,.81),vec3(1.,.92,.87),lit);\n  c=mix(asphalt,paint,line*(.97-.17*smoothstep(.64,.91,rough+grit1*.38)))+grit1*.113;\n  c+=.09*vec3(1.,.71,.66)*smoothstep(3.,20.,pos.y);\n }else if(id==12){\n  vec2 tile=vec2(pos.x+pos.y,pos.x-pos.y)*2.1;\n  vec2 seams=abs(fract(tile)-.5);\n  float joint=1.-smoothstep(.01,.047,min(seams.x,seams.y));\n  c=vec3(.76,.685,.715)*(.92+.12*noise(floor(tile))-.065*joint);\n }else if(id>=20){\n  int key=id-20;\n  float z=tex.y,top=base.x,u=tex.x;\n  vec3 milk=light*vec3(.99,.955,.922), mint=light*vec3(.42,.84,.86), blush=light*vec3(1.,.696,.735);\n  vec3 trim=key%3==0?blush:key%3==1?mint:milk;\n  bool right=key==1, left=key==3, plaza=key==6;\n  bool glass=right||(left&&z>31.)||(!plaza&&!left&&key%4==1);\n  bool shop=z<6.1;\n  vec2 cell=shop?vec2(11.,6.1):glass?vec2(17.,22.):vec2(15.2,18.9);\n  vec2 q=vec2(u,shop?6.1-z:8.-z)/cell;\n  vec2 idx=shop?vec2(.5,.5):glass?vec2(0.,.5):(key%3==0?vec2(.5,0.):vec2(0.));\n  vec3 wallColor=textureGrad(tiles,idx+.5*clamp(fract(q),.007,.993),dFdx(q)*.5,dFdy(q)*.5).rgb;\n  c=wallColor*mix(light,vec3(1.),.52);\n  vec3 refl=reflect(normalize(v),n);\n  vec3 skyColor=textureLod(clouds,vec2(.51+.48*refl.x,.74-.69*refl.z),1.).rgb;\n  if(!shop){\n   if(glass)c=mix(c,skyColor*vec3(.84,.89,.99),.46);\n   else c*=mix(vec3(1.),trim,.22);\n   if(z<7.7)c=trim;\n   if(abs(z-7.7)<.15||abs(z-6.3)<.22)c=milk;\n   if(z>top-1.6)c=trim;\n   if(right){\n    if(z>39.6)c=mix(c,milk,.37);\n    if(abs(z-39.6)<.78||abs(z-34.8)<.27||abs(z-11.8)<.28)c=milk;\n   }\n   if(left){\n    if(z>27.&&z<31.8)c=mix(mint,c,.56);\n    if(abs(z-27.)<.53||abs(z-31.6)<.3)c=milk;\n   }\n   if(plaza){\n    if(z>27.)c=mix(c,mint,.45);\n    if(z>31.)c=mix(mint,skyColor,.13+.37*smoothstep(34.,40.,z));\n    if(z>30.8&&z<31.4)c=milk;\n    if(u<-2.3&&u>-4.3&&z<26.)c=mix(milk,blush,.78);\n    if(u<-6.&&u>-12.&&z>10.&&z<24.)c=mix(c,milk,.42);\n   }\n   if(left&&z>11.8&&z<26.7){\n    if(u>7.&&u<10.)c=mix(blush,milk,.37);\n    if(u<-8.&&u>-12.){\n     float frame=1.-smoothstep(1.69,1.92,abs(u+10.));\n     c=mix(milk,mix(skyColor,mint,.31),frame);\n    }\n    if(abs(z-20.)<.62)c=mix(blush,milk,.28);\n    if(abs(z-20.65)<.09||abs(z-19.34)<.09)c=milk;\n   }\n   if(key==49){\n    c=mix(milk,skyColor,.38)*(.86+.14*sun)+.032*sin(z*5.);\n    if(z>40.)c=mix(c,blush,.75);\n    if(z>8.&&z<28.)c=mix(c,skyColor,.7)*vec3(.72,.78,.92);\n    if(z>42.&&z<48.)c=mix(blush,skyColor,.34);\n    if(abs(z-41.)<.3||abs(z-49.)<.3)c=milk;\n   }\n   vec4 box=vec4(0.);\n   if(right)box=vec4(0.,23.1,32.,19.8);\n   if(left)box=vec4(.8,39.8,35.,15.9);\n   if(plaza)box=z<17.8?vec4(4.,13.,11.,8.4):vec4(4.,23.,11.,9.1);\n   if(key==17)box=vec4(-2.,21.,11.,16.);\n   if(key==5)box=vec4(1.,20.,12.,22.);\n   if(key>17&&key%5==1&&top>17.)box=vec4(0.,top*.57,6.,top*.45);\n   vec2 screenUV=(vec2(u,z)-box.xy)/max(vec2(1.),box.zw)+.5;\n   if(box.z>0.){\n    vec2 edge=abs(vec2(u,z)-box.xy)-.5*box.zw;\n    float d=max(edge.x,edge.y);\n    if(d<.33)c=milk*.83;\n    if(d<0.){\n     vec2 s=vec2(screenUV.x,1.-screenUV.y);\n     vec2 st=(left||key==17||(plaza&&z<17.8))?vec2(.015,.095)+s*vec2(.4,.81):vec2(.54,.12)+s*vec2(.44,.78);\n     c=textureLod(clouds,st,1.6).rgb*vec3(.94,.924,1.)+.03;\n     if(left)c=mix(c,blush,.16);\n     if(right)c=mix(c,vec3(.22,.45,.72),.17);\n    }\n   }\n   if(glass&&(!left||z>47.85)){\n    vec2 grid=vec2(u/(right?1.17:2.45),z/3.65);\n    vec2 f1=abs(fract(grid)-.5);\n    float fin=1.-smoothstep(.027,.086,f1.x);\n    float ledge=1.-smoothstep(.012,.043,f1.y);\n    c=mix(c,milk,max(.83*fin,.38*ledge));\n    c+=vec3(1.,.84,.79)*pow(max(0.,dot(refl,normalize(vec3(-.60,-.61,.515)))),65.);\n   }\n   if(z>top-.32||abs(n.z)>.66)c=milk*.88;\n  }\n }else if(id==11){\n  vec2 p=tex*2.-1.;\n  float r=length(p);float l=grit(tex*11.);\n  if(r>.63+.5*l)discard;\n  c=base*(1.22-.37*r+.52*(l-.5)-.27*p.y-.12*p.x);\n }else if(id==13){\n  vec2 p=tex*2.-1.; float body=length(p*vec2(1.,.72));\n  c=base*(1.22-.5*body);\n \n }else if(id==10){\n  float rim=length(tex-.5);if(rim>.48)discard;\n  c=base*(1.38-.45*rim)+.13*pow(max(0.,1.-length(tex-vec2(.4,.3))),7.);\n  c=mix(c,vec3(.17,.18,.24),smoothstep(.41,.48,rim));\n }else if(id==2){\n  c=light*base;\n }else c=base*light;\n if(id==1||id==12){\n  vec2 w=mat2(.615661,.788011,-.788011,.615661)*pos.xy+vec2(20.,-15.);\n  float shade=texture(shadows,.5+w/144.).r;\n  c*=mix(vec3(1.),vec3(.615,.65,.79),shade);\n }\n if(id!=1&&id!=12)c*=.8+.2*smoothstep(.55,5.,pos.z);\n float haze=.088*smoothstep(4.,39.,dist)+.39*smoothstep(35.,145.,dist);\n c=mix(c,vec3(.914,.801,.9),haze*(id==69?.58:1.));\n f=vec4(c,clamp(dist/125.,0.,1.));\n}\n","sky":"in vec2 point;\nuniform sampler2D clouds;\nuniform vec2 pan;\nuniform vec2 aspect;\nout vec4 f;\nvoid main(){\n vec2 p=vec2(mix(.302,.5,aspect.x),mix(.645,.7,aspect.x))+(point-.5)*vec2(mix(.39,.96,aspect.x),mix(-1.24,-.98,aspect.x))+vec2(pan.x,pan.y*.19);p.x=1.-abs(1.-abs(p.x));\n vec3 c=texture(clouds,clamp(p,.002,.998)).rgb;\n f=vec4(c,1.);\n}\n","quad":"out vec2 point;\nvoid main(){\n point=vec2(gl_VertexID==1?2.:0.,gl_VertexID==2?2.:0.);\n gl_Position=vec4(point*2.-1.,0.,1.);\n}\n","post":"in vec2 point;\nuniform sampler2D beauty;\nuniform vec2 screen;\nout vec4 f;\nvoid main(){\n vec2 p=point-.5;\n float edge=dot(p,p);\n vec2 u=point+p*(edge-.17)*.024;\n vec4 t=texture(beauty,u);\n float unit=min(screen.x,screen.y)/825.;\n vec2 pix=unit/screen;\n float blur=smoothstep(.055,.73,t.a)*3.1+.34+edge*.78;\n vec3 c=t.rgb;\n vec3 bloom=vec3(0);\n vec2 d=vec2(.94,.34);\n for(int i=0;i<12;i++){\n  float a=(float(i)+.5)/12.;\n  d=mat2(-.737,.676,-.676,-.737)*d;\n  c+=texture(beauty,u+pix*d*sqrt(a)*blur).rgb;\n  bloom+=max(texture(beauty,u+pix*d*(5.+27.*a)).rgb-.67,vec3(0));\n }\n c/=13.;\n vec2 shift=p*pix*edge*5.;\n c.r=mix(c.r,texture(beauty,u+shift).r,.23);\n c.b=mix(c.b,texture(beauty,u-shift).b,.23);\n c+=bloom*.026;\n c=c*vec3(.996,.976,.987)+vec3(.029,.021,.046);\n c*=1.02-.29*edge;\n c+=.018*(fract(52.982*fract(dot(gl_FragCoord.xy,vec2(.06711,.005837))))-.5);\n f=vec4(c,1.);\n}\n"};
+const files={"vert":"in vec3 xyz;\nin vec2 uv;\nin float material;\nin vec3 tint;\nuniform mat4 vp;\nout vec3 pos;\nout vec2 tex;\nout vec3 base;\nflat out int id;\nvoid main(){\n pos=xyz;tex=uv;base=tint;id=int(material+.5);\n gl_Position=vp*vec4(pos,1.);\n}\n","frag":"in vec3 pos;\nin vec2 tex;\nin vec3 base;\nflat in int id;\nuniform vec3 eye,head;\nuniform vec4 body;\nuniform float focus;\nuniform vec2 screen;\nuniform vec2 look;\nuniform sampler2D clouds,tiles,shadows;\nout vec4 f;\n// Location and paint pitch fitted to the Tokyo aerial laser intensity, in metres.\n// The stripe normal differs from the crossing axis. Keep the two independent.\nfloat zebra(vec2 p,vec2 a,vec2 b,float width,vec2 freq,float phase,float first,float last,float splay){\n vec2 d=normalize(b-a);\n vec2 st=vec2(dot(p-a,d),dot(p-a,vec2(-d.y,d.x)));\n float stripe=dot(st,freq)-phase;\n float aa=clamp(.54*fwidth(stripe),.004,.53);\n float side=abs(st.y-splay*st.x)-width*.5;\n float end=max(first-.25-stripe,stripe-last-.25);\n float gate=1.-smoothstep(-aa,aa,max(side,end));\n float ink=1.-smoothstep(.245-aa,.245+aa,abs(fract(stripe+.5)-.5));\n return gate*mix(ink,.49,smoothstep(.15,.51,aa));\n}\nfloat noise(vec2 p){\n vec3 a=fract(vec3(p.xyx)*vec3(.1031,.103,.0973));\n a+=dot(a,a.yzx+33.33);\n return fract((a.x+a.y)*a.z);\n}\nfloat fb(vec2 p){\n vec2 i=floor(p),a=fract(p);\n a=a*a*(3.-2.*a);\n return mix(mix(noise(i),noise(i+vec2(1,0)),a.x),mix(noise(i+vec2(0,1)),noise(i+1.),a.x),a.y);\n}\nfloat grit(vec2 p){return fb(p)*.44+fb(p*2.1)*.28+fb(p*4.2)*.18+fb(p*8.4)*.1;}\nvoid main(){\n vec3 c;\n vec3 v=pos-eye;\n float dist=length(v);\n vec3 n=normalize(cross(dFdx(v),dFdy(v)));\n vec2 coord=gl_FragCoord.xy/screen;\n float sun=clamp(dot(n,normalize(vec3(-.72,-.47,.72))),0.,1.);\n vec3 light=mix(vec3(.75,.78,.93),vec3(1.21,1.08,.99),sun);\n if(id==1){\n  vec2 p=mat2(.615661,.788011,-.788011,.615661)*pos.xy+vec2(12.,-12.);\n  float line=zebra(p,vec2(-8.5,14.72),vec2(9.6,-11.58),9.55,vec2(1.1134,-.0808),.053,0.,34.,0.);\n  line=max(line,zebra(p,vec2(-22.4,-12.8),vec2(5.2,-18.7),6.25,vec2(1.108,-.0897),.376,0.,30.,0.));\n  line=max(line,zebra(p,vec2(-28.2,13.8),vec2(-31.2,-3.8),6.1,vec2(1.1114,-.0293),-.402,0.,19.,0.));\n  line=max(line,zebra(p,vec2(19.65,7.94),vec2(17.15,-9.86),8.15,vec2(1.1101,.0287),-.16,1.,19.,.046));\n  line=max(line,zebra(p,vec2(.3,21.6),vec2(14.5,18.4),8.8,vec2(1.1127,-.0098),.276,0.,15.,.019));\n  float rough=grit(p*1.4);\n  float lit=smoothstep(-.55,.55,pos.y-.36*pos.x-6.1+.9*(rough-.5));\n  float leaf=grit(p*.59);\n  lit=max(lit,smoothstep(.45,.68,leaf));\n  float grit1=noise(floor(p*245.))-.5;\n  vec3 asphalt=mix(vec3(.215,.22,.305),vec3(.49,.425,.465),lit)+.11*(rough-.5);\n  vec3 paint=mix(vec3(.65,.675,.81),vec3(1.,.92,.87),lit);\n  c=mix(asphalt,paint,line*(.97-.17*smoothstep(.64,.91,rough+grit1*.38)))+grit1*.113;\n  c+=.09*vec3(1.,.71,.66)*smoothstep(3.,20.,pos.y);\n }else if(id==12){\n  vec2 tile=vec2(pos.x+pos.y,pos.x-pos.y)*2.1;\n  vec2 seams=abs(fract(tile)-.5);\n  float joint=1.-smoothstep(.01,.047,min(seams.x,seams.y));\n  c=vec3(.76,.685,.715)*(.92+.12*noise(floor(tile))-.065*joint);\n }else if(id>=20){\n  int key=id-20;\n  float z=tex.y,top=base.x,u=tex.x;\n  vec3 milk=light*vec3(.99,.955,.922), mint=light*vec3(.42,.84,.86), blush=light*vec3(1.,.696,.735);\n  vec3 trim=key%3==0?blush:key%3==1?mint:milk;\n  bool right=key==1, left=key==3, plaza=key==6;\n  bool glass=right||(left&&z>31.)||(!plaza&&!left&&key%4==1);\n  bool shop=z<6.1;\n  vec2 cell=shop?vec2(11.,6.1):glass?vec2(17.,22.):vec2(15.2,18.9);\n  vec2 q=vec2(u,shop?6.1-z:8.-z)/cell;\n  vec2 idx=shop?vec2(.5,.5):glass?vec2(0.,.5):(key%3==0?vec2(.5,0.):vec2(0.));\n  vec3 wallColor=textureGrad(tiles,idx+.5*clamp(fract(q),.007,.993),dFdx(q)*.5,dFdy(q)*.5).rgb;\n  c=wallColor*mix(light,vec3(1.),.52);\n  vec3 refl=reflect(normalize(v),n);\n  vec3 skyColor=textureLod(clouds,vec2(.51+.48*refl.x,.74-.69*refl.z),1.).rgb;\n  if(!shop){\n   if(glass)c=mix(c,skyColor*vec3(.84,.89,.99),.46);\n   else c*=mix(vec3(1.),trim,.22);\n   if(z<7.7)c=trim;\n   if(abs(z-7.7)<.15||abs(z-6.3)<.22)c=milk;\n   if(z>top-1.6)c=trim;\n   if(right){\n    if(z>39.6)c=mix(c,milk,.37);\n    if(abs(z-39.6)<.78||abs(z-34.8)<.27||abs(z-11.8)<.28)c=milk;\n   }\n   if(left){\n    if(z>27.&&z<31.8)c=mix(mint,c,.56);\n    if(abs(z-27.)<.53||abs(z-31.6)<.3)c=milk;\n   }\n   if(plaza){\n    if(z>27.)c=mix(c,mint,.45);\n    if(z>31.)c=mix(mint,skyColor,.13+.37*smoothstep(34.,40.,z));\n    if(z>30.8&&z<31.4)c=milk;\n    if(u<-2.3&&u>-4.3&&z<26.)c=mix(milk,blush,.78);\n    if(u<-6.&&u>-12.&&z>10.&&z<24.)c=mix(c,milk,.42);\n   }\n   if(left&&z>11.8&&z<26.7){\n    if(u>7.&&u<10.)c=mix(blush,milk,.37);\n    if(u<-8.&&u>-12.){\n     float frame=1.-smoothstep(1.69,1.92,abs(u+10.));\n     c=mix(milk,mix(skyColor,mint,.31),frame);\n    }\n    if(abs(z-20.)<.62)c=mix(blush,milk,.28);\n    if(abs(z-20.65)<.09||abs(z-19.34)<.09)c=milk;\n   }\n   if(key==49){\n    c=mix(milk,skyColor,.38)*(.86+.14*sun)+.032*sin(z*5.);\n    if(z>40.)c=mix(c,blush,.75);\n    if(z>8.&&z<28.)c=mix(c,skyColor,.7)*vec3(.72,.78,.92);\n    if(z>42.&&z<48.)c=mix(blush,skyColor,.34);\n    if(abs(z-41.)<.3||abs(z-49.)<.3)c=milk;\n   }\n   vec4 box=vec4(0.);\n   if(right)box=vec4(0.,23.1,32.,19.8);\n   if(left)box=vec4(.8,39.8,35.,15.9);\n   if(plaza)box=z<17.8?vec4(4.,13.,11.,8.4):vec4(4.,23.,11.,9.1);\n   if(key==17)box=vec4(-2.,21.,11.,16.);\n   if(key==5)box=vec4(1.,20.,12.,22.);\n   if(key>17&&key%5==1&&top>17.)box=vec4(0.,top*.57,6.,top*.45);\n   vec2 screenUV=(vec2(u,z)-box.xy)/max(vec2(1.),box.zw)+.5;\n   if(box.z>0.){\n    vec2 edge=abs(vec2(u,z)-box.xy)-.5*box.zw;\n    float d=max(edge.x,edge.y);\n    if(d<.33)c=milk*.83;\n    if(d<0.){\n     vec2 s=vec2(screenUV.x,1.-screenUV.y);\n     vec2 st=(left||key==17||(plaza&&z<17.8))?vec2(.015,.095)+s*vec2(.4,.81):vec2(.54,.12)+s*vec2(.44,.78);\n     c=textureLod(clouds,st,1.6).rgb*vec3(.94,.924,1.)+.03;\n     if(left)c=mix(c,blush,.16);\n     if(right)c=mix(c,vec3(.22,.45,.72),.17);\n    }\n   }\n   if(glass&&(!left||z>47.85)){\n    vec2 grid=vec2(u/(right?1.17:2.45),z/3.65);\n    vec2 f1=abs(fract(grid)-.5);\n    float fin=1.-smoothstep(.027,.086,f1.x);\n    float ledge=1.-smoothstep(.012,.043,f1.y);\n    c=mix(c,milk,max(.83*fin,.38*ledge));\n    c+=vec3(1.,.84,.79)*pow(max(0.,dot(refl,normalize(vec3(-.60,-.61,.515)))),65.);\n   }\n   if(z>top-.32||abs(n.z)>.66)c=milk*.88;\n  }\n }else if(id==11){\n  vec2 p=tex*2.-1.;\n  float r=length(p);float l=grit(tex*11.);\n  if(r>.63+.5*l)discard;\n  c=base*(1.22-.37*r+.52*(l-.5)-.27*p.y-.12*p.x);\n }else if(id==13){\n  vec2 p=tex*2.-1.; float body=length(p*vec2(1.,.72));\n  c=base*(1.22-.5*body);\n \n }else if(id==10){\n  float rim=length(tex-.5);if(rim>.48)discard;\n  c=base*(1.38-.45*rim)+.13*pow(max(0.,1.-length(tex-vec2(.4,.3))),7.);\n  c=mix(c,vec3(.17,.18,.24),smoothstep(.41,.48,rim));\n }else if(id==2){\n  c=light*base;\n }else c=base*light;\n if(id==1||id==12){\n  vec2 w=mat2(.615661,.788011,-.788011,.615661)*pos.xy+vec2(20.,-15.);\n  float shade=texture(shadows,.5+w/144.).r;\n  c*=mix(vec3(1.),vec3(.615,.65,.79),shade);\n }\n if(id!=1&&id!=12)c*=.8+.2*smoothstep(.55,5.,pos.z);\n if(body.w>0. && (id==1||id==12||id==2)){\n  vec3 axis=head-body.xyz;\n  float k=clamp(dot(pos.xy-body.xy,axis.xy)/max(.0001,dot(axis.xy,axis.xy)),0.,1.);\n  vec3 d=body.xyz+axis*k-pos;\n  float lift=max(0.,d.z);\n  float penumbra=.028+.12*lift;\n  float width=mix(.175,.032,smoothstep(.03,.36,k));\n  float ink=1.-smoothstep(width*.34,width+penumbra,length(d.xy+vec2(.13,.08)*lift));\n  float core=1.-smoothstep(.025,.225+penumbra,length(pos.xy-body.xy));\n  c*=1.-vec3(.66,.64,.52)*max(ink,core)*body.w*exp(-1.4*lift)*smoothstep(-.17,0.,d.z);\n }\n float haze=.088*smoothstep(4.,39.,dist)+.39*smoothstep(35.,145.,dist);\n c=mix(c,vec3(.914,.801,.9),haze*(id==69?.58:1.));\n f=vec4(c,clamp(abs(dist-focus)/125.,0.,1.));\n}\n","sky":"in vec2 point;\nuniform sampler2D clouds;\nuniform vec2 pan;\nuniform vec2 aspect;\nout vec4 f;\nvoid main(){\n vec2 p=vec2(mix(.302,.5,aspect.x),mix(.645,.7,aspect.x))+(point-.5)*vec2(mix(.39,.96,aspect.x),mix(-1.24,-.98,aspect.x))+vec2(pan.x,pan.y*.19);p.x=1.-abs(1.-abs(p.x));\n vec3 c=texture(clouds,clamp(p,.002,.998)).rgb;\n f=vec4(c,1.);\n}\n","quad":"out vec2 point;\nvoid main(){\n point=vec2(gl_VertexID==1?2.:0.,gl_VertexID==2?2.:0.);\n gl_Position=vec4(point*2.-1.,0.,1.);\n}\n","post":"in vec2 point;\nuniform sampler2D beauty;\nuniform vec2 screen;\nout vec4 f;\nvoid main(){\n vec2 p=point-.5;\n float edge=dot(p,p);\n vec2 u=point+p*(edge-.17)*.024;\n vec4 t=texture(beauty,u);\n float unit=min(screen.x,screen.y)/825.;\n vec2 pix=unit/screen;\n float blur=smoothstep(.055,.73,t.a)*3.1+.34+edge*.78;\n vec3 c=t.rgb;\n vec3 bloom=vec3(0);\n vec2 d=vec2(.94,.34);\n for(int i=0;i<12;i++){\n  float a=(float(i)+.5)/12.;\n  d=mat2(-.737,.676,-.676,-.737)*d;\n  c+=texture(beauty,u+pix*d*sqrt(a)*blur).rgb;\n  bloom+=max(texture(beauty,u+pix*d*(5.+27.*a)).rgb-.67,vec3(0));\n }\n c/=13.;\n vec2 shift=p*pix*edge*5.;\n c.r=mix(c.r,texture(beauty,u+shift).r,.23);\n c.b=mix(c.b,texture(beauty,u-shift).b,.23);\n c+=bloom*.026;\n c=c*vec3(.996,.976,.987)+vec3(.029,.021,.046);\n c*=1.02-.29*edge;\n c+=.018*(fract(52.982*fract(dot(gl_FragCoord.xy,vec2(.06711,.005837))))-.5);\n f=vec4(c,1.);\n}\n"};
 files.cloud="crossing-sky.webp";files.front="crossing-front.webp";files.cast="crossing-cast.webp";
 [files.buildings,files.roads]=await Promise.all(["crossing-buildings.bin","crossing-streets.bin"].map(async path=>{const r=await fetch(path,{priority:"low"});if(!r.ok)throw Error(path);return r.arrayBuffer()}));
 // Keep the photo poster for first paint, reflective finishes and WebGL fallback.
@@ -243,6 +599,7 @@ const canvas=document.createElement('canvas');
 canvas.id='shibuya-3d';
 canvas.setAttribute('aria-hidden','true');
 host.append(canvas);
+let active=null,source=null;
 let scene=null,token=0,dirty=true,raf=0,last=0,x=0,y=0,tx=0,ty=0;
 let grab=null,locked=false,previousTap=-1000;
 const clamp=v=>Math.min(1,Math.max(-1,v));
@@ -255,6 +612,7 @@ function frameTarget(a,b){
  if(Math.abs(tx-x)+Math.abs(ty-y)>.001)schedule()
 }
 function fallback(){
+ active=null;
  scene=null;
  canvas.classList.remove('ready');
  cancelAnimationFrame(raf);raf=0;
@@ -271,7 +629,7 @@ function draw(now){
  last=now;
  try{
   if(dirty){scene.resize();dirty=false}
-  scene.draw(x,y);
+  if(!active)scene.draw(x,y);
   canvas.classList.add('ready');
  }catch(e){fallback();return}
  if(moving)schedule()
@@ -317,11 +675,52 @@ async function start(){
  try{
   const result=await shibuya(canvas,files);
   if(version!==token)return;
-  scene=result;resize();
+  scene=result;resize();if(source)scene.bind(source);
  }catch(e){if(version===token)fallback()}
 }
 canvas.addEventListener('webglcontextlost',e=>{e.preventDefault();token++;fallback()});
 canvas.addEventListener('webglcontextrestored',start);
+// The city owns the GL context, depth attachment and spatial index. Keep
+// the original overlay only for the idle close-up and the screen gag.
+if(!studio){
+ window.guitarStreet={
+  bind(model){source=model;scene?.bind(model)},
+  begin(f,pose,dx,dy,prior){
+   if(!scene?.env||!canvas.classList.contains('ready'))return false;
+   const s=launch(scene.env,view(x,y,innerWidth/innerHeight),f,pose,dx,dy,prior);
+   active=s;
+   f.world=s;f.path=s.path;f.hits=s.hits;
+   f.sample=s.path[0];
+   return true
+  },
+  update(f,goal,held,zoom){
+   const s=f.world;
+   if(!scene?.env||active!==s)return null;
+   const sample=held&&s.last?s.last.sample:f.sample;
+   const t=f.phase==='return'?smooth01(f.rise/1.65):0;
+   const c=tracking(scene.env,s,sample,x,y,t,goal);
+   if(held){
+    if(s.last)Object.assign(c,s.last.camera);
+    c.pose=goal;
+    c.q=compose(basis(c.a,c.b),goal);
+    c.O=sum(c.p,rot(c.q,origin));
+    c.tail=sum(c.O,rot(c.q,[-.29,0,0]));c.head=sum(c.O,rot(c.q,[.46,0,0]))
+   }
+   if(!held&&s.last?.sample===sample&&s.last.x===x&&s.last.y===y&&s.last.t===t&&!s.held)return s.last;
+   const packet={f,camera:c,zoom:zoom(c.pose),sample,x,y,t};
+   s.held=held;
+   try{scene.draw(x,y,packet)}catch(e){console.warn('Street pass unavailable',e);fallback();return null}
+   return s.last=packet
+  },
+  end(){
+   if(!active)return;
+   active=null;
+   if(scene)try{scene.draw(x,y)}catch{fallback()}
+  }
+ };
+ if(typeof streetSource!=='undefined'&&streetSource)window.guitarStreet.bind(streetSource)
+}
+
 if('requestIdleCallback' in window)window.requestIdleCallback(start,{timeout:1200});
 else requestAnimationFrame(start);
 

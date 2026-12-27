@@ -449,7 +449,7 @@ function attachStreet(ctx,input,output){
     if(!f)return position(1,0,now);
     // Use the same projection as the renderer. A centered vertical throw
     // stays centered, including the small portrait framing offset.
-    const side=s=>s.x*s.scale/f.vanX;
+    const side=s=>s.pan??s.x*s.scale/f.vanX;
     if(f.phase==='held')return position(f.scale,side(f),now);
     const start=now+(f.started-performance.now()-advance)*.001;
     const path=f.path,last=path[path.length-1];
@@ -459,6 +459,7 @@ function attachStreet(ctx,input,output){
     position(first.scale,side(first),now);
     for(let i=index+2;i<path.length;i+=2)position(path[i].scale,side(path[i]),start+path[i].age);
     if(index<path.length)position(last.scale,side(last),start+path.length/ticks);
+    if(f.world&&!f.world.done)return;
     const steps=Math.ceil(riseTime*ticks/3);
     for(let i=1;i<=steps;i++){
       const t=back+riseTime*i/steps;
@@ -940,9 +941,9 @@ const pluck=(()=>{
     for(const src of impacts)src.stop();
     impacts.clear();
   };
-  trigger.scheduleHits=async f=>{
+  trigger.scheduleHits=async (f,from=0)=>{
     if(!active)return;
-    const id=batch,token=generation;
+    const id=batch,token=generation,queued=f.hits.slice(from);
     try{
       if(!ctx)connect();
       prepareImpact();
@@ -957,7 +958,7 @@ const pluck=(()=>{
       followDepth(f,advance);
       await decoding;
       if(id!==batch||token!==generation||!active||!impactBuffer)return;
-      for(const {force,age} of f.hits){
+      for(const {force,age} of queued){
         const due=f.started+age*1000;
         if(due<performance.now()-35)continue;
         const src=ctx.createBufferSource(),volume=ctx.createGain();
@@ -1033,7 +1034,7 @@ async function watchTilt(){
 }
 // Keep the existing gaze and bob underneath the manual rotation. Once a flick
 // settles, the home mascot can face visitors again, even if it stopped backwards.
-let homeColor,homeWood,homeFinish;
+let homeColor,homeWood,homeFinish,streetSource;
 let paintedPose=null,paintedWidth=0;
 connectFinish('home',()=>({color:homeColor,wood:homeWood,muted:pluck.isMuted()}),(color,wood,muted)=>{
   pluck.restoreMute(muted);
@@ -1057,16 +1058,24 @@ function toss(vx,vy,distance){
   const power=Math.min(1,speed/(3.8*unit));
   const up=Math.max(0,-vy/speed);
   const gain=Math.min(1.05,3.1*unit/speed);
+  const prior=flight?.world?.last?.camera;
   const z=flight?.z||0;
+  if(flight?.world)leaveStreet();
   flight={x:flight?.x||0,y:flight?.y||0,z,scale:1/(1+z),
     vx:vx*gain,vy:vy<0?-up*(4.7+power*3.6)*ppm:Math.min(6*ppm,vy*gain),
     vz:(.28+power*.83+up*(.62+power*.89))*Math.max(0,1-z/5),
     age:0,lastHit:-1,unit,w,h,cx:stage.offsetLeft,cy,floor,ppm,
     vanX:innerWidth*.5,vanY:floor-innerHeight*(tall.matches?.115:.087),
     bounds:{},phase:'air',landed:0};
-  plan(flight,orbit?.pose||currentPose,vx,vy);
+  plan(flight,orbit?.pose||currentPose,vx,vy,prior);
+}
+function leaveStreet(){
+  window.guitarStreet?.end();
+  stage.style.opacity='';shade.style.visibility='';
+  paintedPose=null;
 }
 function resetFlight(){
+  if(flight?.world)leaveStreet();
   if(flight){pluck.cancelHits();pluck.position(null)}
   if(flight?.screen)play.style.pointerEvents='';
   flight=null;
@@ -1152,7 +1161,7 @@ function planScreen(f,pose,power){
       x,y,z:1/scale-1,scale,glass});
   }
 }
-function plan(f,pose,dx,dy){
+function plan(f,pose,dx,dy,prior=null){
   spin.stop();
   pluck.cancelHits();
   f.started=performance.now();
@@ -1164,6 +1173,13 @@ function plan(f,pose,dx,dy){
     pluck.scheduleHits(f);
     return;
   }
+  if(window.guitarStreet?.begin(f,pose,dx,dy,prior)){
+    f.started=performance.now();
+    extendFlight(f);
+    return;
+  }
+  // Retain the poster-mode throw if WebGL2 or street data is unavailable.
+  f.world=null;
   const rate=Math.min(22,2*Math.PI*speed/f.w);
   const s={...f,bounds:{},age:0,phase:'air',lastHit:-1,landed:0};
   let angle=0,q=pose;
@@ -1184,20 +1200,48 @@ function plan(f,pose,dx,dy){
   }
   pluck.scheduleHits(f);
 }
+// Produce upcoming contact times in small batches instead of blocking input.
+function extendFlight(f){
+  const s=f.world;
+  let sent=0,followAt=0;
+  function pump(){
+    if(f!==flight||f.world!==s||f.phase==='held')return;
+    const start=performance.now();
+    let more=true;
+    do{more=!s.motion.next().done}while(more&&performance.now()-start<4);
+    if(!more)s.done=true;
+    if(f.path.length>=followAt||!more||f.hits.length>sent){
+      pluck.scheduleHits(f,sent);
+      sent=f.hits.length;followAt=f.path.length+24;
+    }
+    if(more)requestAnimationFrame(pump);
+
+  }
+  requestAnimationFrame(pump)
+}
 function animateThrow(now,goal){
   const f=flight;
   if(f.phase==='held'){
     if(spin.held)return orbit?.pose||currentPose;
-    plan(f,orbit?.pose||currentPose,0,0);
+    plan(f,orbit?.pose||currentPose,0,0,f.world?.last?.camera);
     f.phase='air';
   }
   const age=Math.max(0,(now-f.started)*.001);
   const i=Math.max(0,Math.min(f.path.length-1,Math.round(age*ticks)-1));
   const sample=f.path[i];
   Object.assign(f,sample);
+  if(f.world)f.sample=sample;
   const arc=f.angle-f.arc;
   if(arc)pluck.rotate(arc*f.ax,arc*f.ay);
   f.arc=f.angle;
+  if(f.world){
+    const rise=age-f.path.length/ticks-restTime;
+    if(f.world.done&&rise>0){
+      if(rise>=riseTime){orbit=null;resetFlight();return goal}
+      f.phase='return';f.rise=rise;
+    }
+    return goal;
+  }
   if(f.screen){
     const back=age-f.path.length/ticks-.25;
     if(back<=0)return sample.pose;
@@ -1344,7 +1388,10 @@ function stroke(button=pick){if(orbit)orbit.until=0;hit=time;pluck(instruments.g
 let struck=false;
 play.addEventListener('pointerdown',e=>{
   if(!e.isPrimary||e.button!==0)return;
-  if(draw?.hit){
+  if(flight?.world?.last){
+    const packet=flight.world.last;
+    struck=draw.hitWorld(packet.clip,e.clientX/innerWidth,e.clientY/innerHeight);
+  }else if(draw?.hit){
     struck=draw.hit(e.clientX,e.clientY);
   }else if(!still.hidden&&still.naturalWidth){
     const box=still.getBoundingClientRect();
@@ -1443,6 +1490,19 @@ function frame(now){
       if(orbit.pose===goal)orbit=null;
     }
     currentPose=flight?animateThrow(now,goal):(orbit?.pose||goal);
+    if(flight?.world){
+      const f=flight,held=f.phase==='held';
+      const packet=window.guitarStreet.update(f,held?currentPose:goal,held,draw.project);
+      if(packet){
+        const [sx,sy,scale]=packet.rect;
+        currentPose=packet.camera.pose;
+        stage.style.opacity='0';
+        shade.style.visibility='hidden';
+        stage.style.transform='translate(-50%,-50%) translate('+(sx-f.cx)+'px,'+(sy-f.cy)+'px) scale('+scale+')';
+        requestAnimationFrame(frame);return
+      }
+      resetFlight();currentPose=goal;
+    }
     // Keep the last WebGL frame during subpixel idle motion. The CSS
     // float and shadow still advance on every frame. Compare against the
     // last drawn pose so small movements accumulate rather than disappear.
@@ -1504,6 +1564,8 @@ async function startModel(){
     homeFinish=makeFinish(source);
     homeFinish.apply(homeColor,homeWood);
     draw=await openModel(canvas,source);
+    streetSource=source;
+    window.guitarStreet?.bind(source);
     paintedPose=null;
   }catch(e){console.warn('静止画で表示します',e)}
 }
