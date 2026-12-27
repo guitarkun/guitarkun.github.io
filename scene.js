@@ -799,6 +799,7 @@ function leaveStreet(){
   paintedPose=null;
 }
 function resetFlight(){
+  window.guitarStreet?.overlay?.(false);
   if(flight?.world)leaveStreet();
   if(flight){pluck.cancelHits();pluck.position(null)}
   if(flight?.screen)play.style.pointerEvents='';
@@ -887,12 +888,14 @@ function planScreen(f,pose,power){
 }
 function plan(f,pose,dx,dy,prior=null){
   spin.stop();
+  window.guitarStreet?.overlay?.(false);
   pluck.cancelHits();
   f.started=performance.now();
-  f.path=[];f.hits=[];f.arc=0;f.rise=0;
+  f.path=[];f.hits=[];f.arc=0;f.rise=0;f.nextChip=0;
   const speed=Math.hypot(dx,dy)||1;
   f.ax=dx/speed;f.ay=dy/speed;
   if(dy>0&&Math.abs(dx)<dy*.5){
+    window.guitarStreet?.overlay?.(true);
     planScreen(f,pose,Math.min(1,speed/(3.8*f.unit)));
     pluck.scheduleHits(f);
     return;
@@ -902,6 +905,7 @@ function plan(f,pose,dx,dy,prior=null){
     extendFlight(f);
     return;
   }
+  window.guitarStreet?.overlay?.(true);
   // Retain the poster-mode throw if WebGL2 or street data is unavailable.
   f.world=null;
   const rate=Math.min(22,2*Math.PI*speed/f.w);
@@ -953,6 +957,11 @@ function animateThrow(now,goal){
   const age=Math.max(0,(now-f.started)*.001);
   const i=Math.max(0,Math.min(f.path.length-1,Math.round(age*ticks)-1));
   const sample=f.path[i];
+  // Contacts are predicted ahead of playback. Commit only those reached
+  // on the visible timeline, independent of sound, even on a skipped frame.
+  while(f.nextChip<f.hits.length && f.hits[f.nextChip].age<=sample.age+1e-7){
+    relic.strike(f.hits[f.nextChip++]);
+  }
   Object.assign(f,sample);
   if(f.world)f.sample=sample;
   const arc=f.angle-f.arc;
@@ -1279,7 +1288,8 @@ function frame(now){
   canvas.style.filter=far>.08?'blur('+(1.6*far**2/scale).toFixed(2)+'px) saturate('+(1-.14*far)+')':'';
   shade.style.transform='translate(-50%,-50%) translate('+shadowX+'px,'+shadowY+'px) scale('+
     ((1-lift*1.62-Math.abs(x)*.08*hover)*scale*(1-height*.62))+')'+footprint;
-  shade.style.opacity=String((glass?.fade??f?.fade??1)*(grounded?1:Math.min(1,.9-lift*4-height)));
+  const streetShadow=!f && window.guitarStreet?.hasFloor;
+  shade.style.opacity=streetShadow?'0':String((glass?.fade??f?.fade??1)*(grounded?1:Math.min(1,.9-lift*4-height)));
   requestAnimationFrame(frame);
 }
 async function startModel(){

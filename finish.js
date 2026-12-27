@@ -166,7 +166,7 @@ function connectFinish(page,read,restore){
   const studio=page==='studio';
   const home={color:'#f8fafd',wood:'maple'};
   function save(){
-    try{ sessionStorage.setItem(key,JSON.stringify({page,...read()})) }catch{}
+    try{ sessionStorage.setItem(key,JSON.stringify({page,wear:relic.save(),...read()})) }catch{}
   }
   function receive(resume){
     let look=home;
@@ -178,6 +178,7 @@ function connectFinish(page,read,restore){
         look=last;
       }
     }catch{}
+    relic.restore(look.wear);
     restore(look.color,look.wood,look.muted===true);
     save();
     if(look.page && look.page!==page) enter(look);
@@ -210,7 +211,7 @@ function connectFinish(page,read,restore){
   try{history.replaceState({...history.state,guitarkun:true},'')}catch{}
   window.addEventListener('pagehide',()=>{
     try{
-      sessionStorage.setItem(key,JSON.stringify({page,...read(),guitar:bounds(guitar),logo:bounds(logo)}));
+      sessionStorage.setItem(key,JSON.stringify({page,wear:relic.save(),...read(),guitar:bounds(guitar),logo:bounds(logo)}));
     }catch{}
   });
   window.addEventListener('pageshow',event=>{if(event.persisted)receive(true)});

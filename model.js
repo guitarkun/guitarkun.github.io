@@ -1,6 +1,79 @@
 'use strict';
 // The v02 model is authored in the XY front plane after its root rotation.
 // Apply that fixed rotation and the camera-facing motion together in the vertex shader.
+// Wear lives in the v02 shell's XY plane (millimetres). The compact levels
+// survive a visit to the wardrobe; the texture is rebuilt only on demand.
+const relic=(()=>{
+  const rim=[[-496,38],[-488,95],[-468,137],[-435,162],[-386,166],[-337,155],[-296,140],[-250,122],[-204,121],[-162,133],[-120,146],[-78,149],[-42,137],[-27,117],[-69,98],[-103,64],[-166,-40],[-168,-75],[-118,-95],[-88,-112],[-106,-137],[-156,-139],[-200,-125],[-235,-119],[-276,-130],[-321,-150],[-365,-164],[-410,-166],[-455,-151],[-482,-114],[-494,-70],[-498,-14]];
+  const levels=new Uint8Array(rim.length);
+  let pixels=null,version=0,count=0;
+  function chip(i,stage){
+    if(!pixels)pixels=new Uint8Array(512*512);
+    const [x,y]=rim[i],A=rim[(i+rim.length-1)%rim.length],B=rim[(i+1)%rim.length];
+    const dir=Math.atan2(B[1]-A[1],B[0]-A[0]),c=Math.cos(dir),s=Math.sin(dir);
+    let seed=(i+1)*73291;
+    const random=()=>((seed=Math.imul(seed,1664525)+1013904223>>>0)/4294967296);
+    const size=Math.sqrt(stage/100);
+    const w=4+(24+random()*20)*size,h=2+(12+random()*25)*size;
+    const cx=512+x+s*h*.36,cy=256+y-c*h*.36;
+    // A torn paint edge, primer, small satellite chips and fine drag marks.
+    function dab(u,v,a,b,angle,power){
+      const X=cx+c*u+s*v,Y=cy+s*u-c*v,R=Math.ceil(Math.max(a,b)*1.38);
+      const ca=Math.cos(angle),sa=Math.sin(angle),phase=random()*6.28;
+      const soft=Math.min(1,b*.26);
+      for(let j=Math.max(0,Math.floor(Y-R));j<=Math.min(511,Y+R);j++){
+        for(let k=Math.max(0,Math.floor(X-R));k<=Math.min(511,X+R);k++){
+          const dx=k-X,dy=j-Y,m=(dx*ca+dy*sa)/a,n=(dy*ca-dx*sa)/b;
+          const d=m*m+n*n;
+          if(d>1.84)continue;
+          let hash=Math.imul(j*512+k,0x45d9f3b);
+          hash=Math.imul(hash^(hash>>>16),0x45d9f3b);
+          const breakup=soft*(.24*Math.sin(k*.4+j*.19+phase)+.20*Math.sin(k*.24-j*.64)+.23*Math.sin(m*6+n*4+phase)+.76*hash/4294967296);
+          const ink=Math.min(1,Math.max(0,(1-d+breakup)*2.8));
+          const at=j*512+k;
+          pixels[at]=Math.max(pixels[at],Math.round(ink*power));
+        }
+      }
+    }
+    dab(0,0,w*.71,h*.66,dir,255);
+    for(let j=0;j<19;j++){
+      const a=random()*6.28,r=.48+random()*.78;
+      dab(Math.cos(a)*w*r,Math.sin(a)*h*r,w*(.028+random()*.16),h*(.044+random()*.164),dir+random()-.5,230);
+    }
+    const rake=dir+(random()-.5)*.76;
+    for(let j=0;j<2;j++)dab((random()-.5)*w,h*(.57+random()*.62),w*(.32+random()*.5),.35+random()*.68,rake+random()*.15,132+random()*68);
+  }
+  // Identical chips after history navigation, even on a cold document.
+  function grow(i,from,to){
+    for(const n of [1,14,31,54,77,100])if(from<n&&n<=to)chip(i,n);
+  }
+  function strike(hit){
+    if(count>=rim.length*100)return;
+    const f=Math.min(1,Math.max(.1,hit.force));
+    let idx=-1,best=Infinity;
+    const target=hit.local,body=target&&target[0]<-.075;
+    for(let i=0;i<rim.length;i++){
+      if(levels[i]>=100)continue;
+      const [x,y]=rim[i];
+      const dist=body?Math.hypot(x-1000*target[0],y-1000*target[1]):0;
+      const score=dist+levels[i]*(body?1.05:4)+Math.random()*(body?28:98);
+      if(score<best){idx=i;best=score}
+    }
+    if(idx<0)return;
+    const delta=Math.min(100-levels[idx],Math.round(3+f*22));
+    grow(idx,levels[idx],levels[idx]+delta);levels[idx]+=delta;count+=delta;version++;
+  }
+  function restore(saved){
+    pixels=null;levels.fill(0);count=0;version++;
+    if(!Array.isArray(saved)||saved.length!==rim.length)return;
+    saved.forEach((n,i)=>{
+      if(Number.isInteger(n)&&n>0&&n<=100){levels[i]=n;count+=n;grow(i,0,n)}
+    });
+  }
+  return {strike,restore,save:()=>count?Array.from(levels):undefined,
+          get pixels(){return pixels},get version(){return version}};
+})();
+
 const vertexSource = `
 precision highp float;
 attribute vec3 pos, normal;
@@ -25,7 +98,8 @@ const fragmentSource = `
 precision highp float;
 varying vec3 N,P;
 varying vec2 tex, localPos;
-uniform sampler2D wood;
+uniform sampler2D wood,scars;
+uniform float worn;
 uniform int kind;
 uniform vec3 paint;
 uniform vec3 offset, priorPaint, priorCoat;
@@ -115,6 +189,28 @@ void main(){
       finish+=layer.z*(foil*(.64+.54*key)+.55*sheen+.28*edge+.45*pow(gloss,22.));
     }
     col=col*(1.-dot(layer,vec3(1.)))+finish;
+  }
+  if(shell>.5 && worn>.5){
+    vec2 uvWear=(localPos*1000.+vec2(512.,256.))/512.;
+    float chip=texture2D(scars,uvWear).r;
+    if(chip>.01){
+      vec2 mm=localPos*1000.;
+      float cut=mm.y+.009*mm.x+1.4*sin(.043*mm.x+.07*mm.y)+.42*sin(.112*mm.x-.11*mm.y);
+      float grain=.84+.11*sin(cut*2.6)+.055*sin(cut*5.2+mm.x*.07)+.065*sin(cut*.56);
+      float bare=smoothstep(.44,.81,chip);
+      float lip=smoothstep(.06,.29,chip)*(1.-bare);
+      vec3 maple=mix(vec3(.206,.084,.031),vec3(.67,.374,.145),grain*grain);
+      vec3 substrate=maple*(sky+pink+.73*key)+.028*pow(gloss,7.);
+      vec3 primer=vec3(.24,.15,.083)*(.68+.45*key);
+      // Frost glass, abrade chrome and reveal silver beneath the foil.
+      float special=dot(layer,vec3(1.));
+      vec3 brushed=vec3(.38,.414,.489)*grain*(.51+key)+.18*fres+.15*pow(gloss,10.);
+      substrate=mix(substrate,brushed,layer.y+layer.z);
+      substrate=mix(substrate,vec3(.69,.90,.99)*(.76+.25*grain),layer.x);
+      primer=mix(primer,vec3(.19,.242,.31),special);
+      col=mix(mix(col,primer,lip*.87),substrate,bare);
+      alpha=mix(alpha,1.,bare*.8);
+    }
   }
   col+=vec3(.35,.38,.4)*bead;
   col=min(col,vec3(.88))+.12*(1.-exp(-max(vec3(0.),col-.88)*8.33));
@@ -267,7 +363,7 @@ async function openModel(canvas,source,street=null) {
   gl.useProgram(program);
   if(street){gl.bindVertexArray(vao);gl.activeTexture(gl.TEXTURE4)}
   const uniforms={};
-  for(const name of ['rotation','framing','worldClip','offset','paint','kind','wood','coat','shell','city','spread','priorPaint','priorCoat']) uniforms[name]=gl.getUniformLocation(program,name);
+  for(const name of ['rotation','framing','worldClip','offset','paint','kind','wood','scars','worn','coat','shell','city','spread','priorPaint','priorCoat']) uniforms[name]=gl.getUniformLocation(program,name);
   const slots=['pos','normal','uv'].map(name=>gl.getAttribLocation(program,name));
   gl.bindTexture(gl.TEXTURE_2D,gl.createTexture());
   gl.texImage2D(gl.TEXTURE_2D,0,gl.RGBA,gl.RGBA,gl.UNSIGNED_BYTE,maple);
@@ -282,6 +378,23 @@ async function openModel(canvas,source,street=null) {
   for(const key of [gl.TEXTURE_WRAP_S,gl.TEXTURE_WRAP_T])gl.texParameteri(gl.TEXTURE_2D,key,gl.CLAMP_TO_EDGE);
   gl.texParameteri(gl.TEXTURE_2D,gl.TEXTURE_MIN_FILTER,gl.LINEAR);
   gl.uniform1i(uniforms.city,street?5:1);
+  // Units 0/1 are wood and reflections. In the street pass those are 4/5.
+  const damageMap=gl.createTexture(),unit=street?6:2;
+  const format=street?gl.RED:gl.LUMINANCE;
+  let revision=-1;
+  gl.uniform1i(uniforms.scars,unit);
+  function syncWear(){
+    if(revision===relic.version)return;
+    const pixels=relic.pixels,n=pixels?512:1;
+    gl.activeTexture(gl.TEXTURE0+unit);
+    gl.bindTexture(gl.TEXTURE_2D,damageMap);
+    gl.texImage2D(gl.TEXTURE_2D,0,street?gl.R8:format,n,n,0,format,gl.UNSIGNED_BYTE,pixels||new Uint8Array(1));
+    gl.texParameteri(gl.TEXTURE_2D,gl.TEXTURE_MIN_FILTER,pixels?gl.LINEAR_MIPMAP_LINEAR:gl.LINEAR);
+    if(pixels)gl.generateMipmap(gl.TEXTURE_2D);
+    gl.uniform1f(uniforms.worn,pixels?1:0);
+    gl.activeTexture(street?gl.TEXTURE5:gl.TEXTURE1);
+    revision=relic.version;
+  }
   const sky=document.querySelector('img.sky');
   let reflected='',lastPose;
   function reflectSky(){
@@ -362,6 +475,7 @@ async function openModel(canvas,source,street=null) {
       gl.useProgram(program);gl.bindVertexArray(vao);gl.activeTexture(gl.TEXTURE5);
       gl.uniformMatrix4fv(uniforms.worldClip,false,clip)
     }
+    syncWear();
     lastPose=pose;
     const weights=source?.coating?.weights||plain;
     const wash=source?.coating?.wash;

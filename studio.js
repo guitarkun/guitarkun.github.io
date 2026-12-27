@@ -440,6 +440,7 @@
      stopEffect();finish.apply(color,wood);
    }
    const from=changed&&color!==next&&mode!=='restore'?finish?.snapshot():null;
+   if(mode!=='restore' && color!==next)relic.restore();
    color=next;wood=nextWood;
    syncInputs();
    if(!finish)return;
