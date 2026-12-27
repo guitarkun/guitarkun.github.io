@@ -426,37 +426,45 @@ function tracking(env,s,sample,x,y,returning,goal){
  const base=view(x,y,innerWidth/innerHeight);
  const t=returning;
  let p=sample.p,q=sample.q;
- const entering=s.prior?1:smooth01(sample.age/.22);
+ const entering=s.prior?1:smooth01(sample.age/.27);
  const blend=entering*(1-smooth01((t-.72)/.28));
  if(t>0){
   // Follow the outgoing route back, lifting off before crossing street furniture.
   const u=smooth01(t),d=s.path.findIndex(v=>v.landed);
   const count=Math.max(1,d<0?s.path.length:d);
-  const rail=s.path[Math.min(count-1,Math.floor((1-u)*count))].p;
+  const at=(1-u)*(count-1),i=Math.floor(at);
+  const rail=mix3(s.path[i].p,s.path[Math.min(i+1,count-1)].p,at-i);
   p=mix3(sample.p,rail,smooth01(t/.32));
   p[2]+=1.2*Math.sin(Math.PI*t);
   p=mix3(p,s.start,smooth01((t-.68)/.32));
   q=spinPose.settle(q,compose(basis(base.a,base.b),goal),u)
  }
  const O=sum(p,rot(q,origin));
- const pivot=mix3(p,O,.55),delta=sum(pivot,base.eye,-1);
+ // Track the centre of mass more closely so the neck does not steer the camera.
+ const pivot=mix3(p,O,.23),delta=sum(pivot,base.eye,-1);
  const reach=Math.hypot(delta[0],delta[1]),d=Math.max(.001,reach);
  const alpha=Math.atan2(delta[0],delta[1]);
  const bearing=base.a+Math.atan2(Math.sin(alpha-base.a),Math.cos(alpha-base.a));
  // Dolly partway down the street, leaving room to see what the instrument hits.
- const pull=Math.max(0,reach-5)*.67*blend;
+ const run=Math.max(0,reach-5)*blend;
+ const pull=run*.55;
  const eye=sum(base.eye,[delta[0]/d,delta[1]/d,0],pull);
- eye[2]+=Math.min(6,(reach-pull)*.37)*blend;
+ eye[2]+=Math.min(5.1,(reach-pull)*.26)*blend;
  const dist=Math.hypot(reach-pull,pivot[2]-eye[2]);
- const slip=base.ar<1?.15:.34;
- const chase=blend*(1-slip+slip*smooth01((d-1)/12));
+ const slip=base.ar<1?.13:.31;
+ const aim=s.prior?blend:smooth01(sample.age/.235)*(1-smooth01((t-.72)/.28));
+ const chase=aim*(1-slip+slip*smooth01((d-1)/12));
  // Keep a little horizontal travel in frame, especially on a side throw.
  const lead=(bearing-base.a)*(base.ar<1?.048:.11)*blend*(1-smooth01((sample.age-1.15)/1.35));
- const a=base.a+(bearing-base.a)*chase-lead/Math.max(1,dist*.42);
- const targetPitch=Math.atan2(pivot[2]-eye[2],reach-pull);
- const b=base.b+(targetPitch-base.b)*chase;
- const target=Math.max(base.t,dist*(base.ar<1?.56:.36));
+ // Keep the wider view when hanging back instead of cancelling it with zoom.
+ const target=Math.max(base.t,(dist-.12*run)*(base.ar<1?.53:.34));
  const focal=base.t+(target-base.t)*blend;
+ // Let the throw move off centre, bounded by the current field of view.
+ const room=smooth01((d-1)/6)*blend;
+ const slack=(angle,mag)=>room*.28*Math.tanh(.40*angle*mag)/mag;
+ const a=base.a+(bearing-base.a)*chase-lead/Math.max(1,dist*.42)-slack(bearing-base.a,focal);
+ const targetPitch=Math.atan2(pivot[2]-eye[2],reach-pull);
+ const b=base.b+(targetPitch-base.b)*(chase+(aim-chase)*smooth01((base.ar-1.4)/.8)*.50)-slack(targetPitch-base.b,focal*base.ar);
  const orientation=basis(a,b);
  const pose=compose(inv(orientation),q);
  return {a,b,eye,t:focal,p,q,O,pose,blend,dist,ar:base.ar,
@@ -464,7 +472,8 @@ function tracking(env,s,sample,x,y,returning,goal){
 }
 function prepareProjection(packet,m,width,height){
  const {f,camera:c}=packet;
- const {O,q,pose,blend}=c;
+ const {O,q,pose}=c;
+ const blend=c.blend*c.blend;
  const r=poseMatrix(pose),zoom=packet.zoom;
  const mv=new Float32Array(16);
  const axes=[rot(q,I),rot(q,J),rot(q,K),O];
