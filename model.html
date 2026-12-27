@@ -233,7 +233,27 @@ header :focus-visible,canvas:focus-visible{outline-color:white}
     @keyframes palette-in {from {opacity:0;transform:translateY(38px)}}
   }
 }
+
+/* A single camera crop on both scenes. The guitar keeps its own canvas. */
+main img.sky,main #shibuya-3d {
+ position:absolute;inset:0;width:100%;height:100%;object-fit:cover;object-position:50% 50%;
+ z-index:-3;filter:none;pointer-events:none;border-radius:0
+}
+main #shibuya-3d {opacity:0;transition:opacity .32s ease-out}
+main #shibuya-3d.ready {opacity:1}
+@media(prefers-reduced-motion:reduce){main #shibuya-3d{transition:none}}
 </style>
+<!-- 3D背景は国土交通省「Project PLATEAU 渋谷区（2025年度）」と東京都「区部点群データ」を加工。配置の照合にPASCO CORPORATIONの渋谷駅周辺3Dデータ（CC BY 4.0）を使用。
+Shibuya 3D scene adapted from Project PLATEAU (Shibuya 2025, MLIT), Tokyo Metropolitan Government point cloud data, and PASCO CORPORATION (CC BY 4.0).
+© OpenStreetMap contributors • 地理院タイル（全国最新写真）を参照
+https://www.geospatial.jp/ckan/dataset/plateau-13113-shibuya-ku-2025
+https://www.mlit.go.jp/plateau/site-policy/
+https://www.geospatial.jp/ckan/dataset/tokyopc-23ku-2024
+https://3dcel.com/opendata/
+https://creativecommons.org/licenses/by/4.0/
+https://maps.gsi.go.jp/
+https://www.openstreetmap.org/copyright -->
+<script defer fetchpriority="low" src="crossing-scene.js"></script>
 </head>
 <body>
 <svg width="0" height="0" aria-hidden="true" class="defs"><defs>
@@ -279,10 +299,8 @@ header :focus-visible,canvas:focus-visible{outline-color:white}
 <main>
 <div class="exposure">
   <picture aria-hidden="true">
-    <source media="(max-aspect-ratio: 9/10)" type="image/avif" srcset="shibuya-tall-focus.avif">
-    <source media="(max-aspect-ratio: 9/10)" type="image/webp" srcset="shibuya-tall-focus.webp">
-    <source type="image/avif" srcset="shibuya-focus.avif">
-    <img class="sky" src="shibuya-focus.webp" alt="" fetchpriority="high" draggable="false">
+    <source media="(max-aspect-ratio: 4/5)" srcset="crossing-phone.webp">
+    <img class="sky" src="crossing-desk.webp" alt="" fetchpriority="high" draggable="false">
   </picture>
 <header>
   <a class="logo" href="./"><img src="mark.webp" fetchpriority="high" width="771" height="245" alt="ギターの妖精 ギターくん"></a>
