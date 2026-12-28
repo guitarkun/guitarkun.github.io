@@ -3,10 +3,13 @@
 'use strict';
 // The v02 model is authored in the XY front plane after its root rotation.
 // Apply that fixed rotation and the camera-facing motion together in the vertex shader.
-// Wear lives in the v02 shell's XY plane (millimetres). The compact levels
+// Pad the wear atlas to unfold the rounded v02 rim in millimetres. Levels
 // survive a visit to the wardrobe; the texture is rebuilt only on demand.
 const relic=(()=>{
   const rim=[[-496,38],[-488,95],[-468,137],[-435,162],[-386,166],[-337,155],[-296,140],[-250,122],[-204,121],[-162,133],[-120,146],[-78,149],[-42,137],[-27,117],[-69,98],[-103,64],[-166,-40],[-168,-75],[-118,-95],[-88,-112],[-106,-137],[-156,-139],[-200,-125],[-235,-119],[-276,-130],[-321,-150],[-365,-164],[-410,-166],[-455,-151],[-482,-114],[-494,-70],[-498,-14]];
+  // Wider forearm rub on the upper bout, thin chips on the horns and waist.
+  const spread=[.25,.99,1.86,1.40,.64,.18,.14,.73,.37,.13,.21,.55,.84,.53,.15,.23,
+                .31,.19,.18,.67,.83,.45,.12,.15,.32,.86,1.18,.65,.17,.21,.68,.22];
   const levels=new Uint8Array(rim.length);
   let pixels=null,version=0,count=0;
   function chip(i,stage){
@@ -16,16 +19,18 @@ const relic=(()=>{
     let seed=(i+1)*73291;
     const random=()=>((seed=Math.imul(seed,1664525)+1013904223>>>0)/4294967296);
     const size=Math.sqrt(stage/100);
-    const w=4+(24+random()*20)*size,h=2+(12+random()*25)*size;
-    const cx=512+x+s*h*.36,cy=256+y-c*h*.36;
+    const zone=spread[i];
+    const w=5+(30+random()*16)*size*Math.pow(zone,.69);
+    const h=3+(18+random()*13)*size*zone;
+    const cx=494+.92*(x+s*h*.29),cy=256+.92*(y-c*h*.29);
     // A torn paint edge, primer, small satellite chips and fine drag marks.
     function dab(u,v,a,b,angle,power){
-      const X=cx+c*u+s*v,Y=cy+s*u-c*v,R=Math.ceil(Math.max(a,b)*1.38);
+      const X=cx+.92*(c*u+s*v),Y=cy+.92*(s*u-c*v),R=Math.ceil(Math.max(a,b)*1.38);
       const ca=Math.cos(angle),sa=Math.sin(angle),phase=random()*6.28;
       const soft=Math.min(1,b*.26);
       for(let j=Math.max(0,Math.floor(Y-R));j<=Math.min(511,Y+R);j++){
         for(let k=Math.max(0,Math.floor(X-R));k<=Math.min(511,X+R);k++){
-          const dx=k-X,dy=j-Y,m=(dx*ca+dy*sa)/a,n=(dy*ca-dx*sa)/b;
+          const dx=(k-X)/.92,dy=(j-Y)/.92,m=(dx*ca+dy*sa)/a,n=(dy*ca-dx*sa)/b;
           const d=m*m+n*n;
           if(d>1.84)continue;
           let hash=Math.imul(j*512+k,0x45d9f3b);
@@ -37,13 +42,17 @@ const relic=(()=>{
         }
       }
     }
-    dab(0,0,w*.71,h*.66,dir,255);
-    for(let j=0;j<19;j++){
+    dab(0,0,w*.89,h*.72,dir,255);
+    if(zone>1 && stage>=31){
+      dab(-.22*w,.62*h,w*.52,h*.53,dir-.22,248);
+      dab(.27*w,.51*h,w*.43,h*.48,dir+.18,240);
+    }
+    for(let j=0;j<(zone<.45?4:10);j++){
       const a=random()*6.28,r=.48+random()*.78;
       dab(Math.cos(a)*w*r,Math.sin(a)*h*r,w*(.028+random()*.16),h*(.044+random()*.164),dir+random()-.5,230);
     }
     const rake=dir+(random()-.5)*.76;
-    for(let j=0;j<2;j++)dab((random()-.5)*w,h*(.57+random()*.62),w*(.32+random()*.5),.35+random()*.68,rake+random()*.15,132+random()*68);
+    for(let j=0;j<(stage>30 && zone>.44?2:0);j++)dab((random()-.5)*w,h*(.57+random()*.62),w*(.32+random()*.5),.35+random()*.68,rake+random()*.15,132+random()*68);
   }
   // Identical chips after history navigation, even on a cold document.
   function grow(i,from,to){
@@ -193,15 +202,33 @@ void main(){
     col=col*(1.-dot(layer,vec3(1.)))+finish;
   }
   if(shell>.5 && worn>.5){
-    vec2 uvWear=(localPos*1000.+vec2(512.,256.))/512.;
+    // Undo the pose before measuring depth. The v02 faces are at +/-23.118 mm.
+    // Unroll the fillet past the silhouette instead of extruding each chip
+    // through the side. Keep the grain and the fracture pattern in model space.
+    vec2 mm=localPos*1000.;
+    float z=(dot(P,rotation[2])-offset.y)*1000.;
+    float depth=max(0.,23.118-abs(z));
+    vec2 edgeNormal=vec2(dot(n,rotation[0]),dot(n,rotation[1]));
+    float shoulder=smoothstep(.12,6.8,depth);
+    vec2 sampleMM=mm;
+    if(depth>.12){
+      vec2 tangent=vec2(-edgeNormal.y,edgeNormal.x);
+      float fracture=sin(dot(mm,vec2(.19,.13))+.32*z)
+                   +.64*sin(dot(mm,vec2(.62,-.51))-.69*z)
+                   +.32*sin(dot(mm,vec2(1.09,1.41))+1.61*z);
+      float reach=depth*(.82+.19*sin(mm.x*.062+mm.y*.07+z*.046));
+      sampleMM+=edgeNormal*max(0.,reach+shoulder*2.45*fracture)
+               +tangent*shoulder*(z*.17+1.35*fracture);
+    }
+    vec2 uvWear=(sampleMM*.92+vec2(494.,256.))/512.;
     float chip=texture2D(scars,uvWear).r;
     if(chip>.01){
-      vec2 mm=localPos*1000.;
-      float cut=mm.y+.009*mm.x+1.4*sin(.043*mm.x+.07*mm.y)+.42*sin(.112*mm.x-.11*mm.y);
-      float grain=.84+.11*sin(cut*2.6)+.055*sin(cut*5.2+mm.x*.07)+.065*sin(cut*.56);
+      float cut=mm.y+.041*mm.x+.53*z+1.5*sin(.026*mm.x+.06*mm.y+.037*z);
+      float vein=sin(.55*cut+1.5*sin(.14*cut)+.018*mm.x);
+      float grain=.82+.06*vein+.048*sin(cut*2.27+.75*vein)+.065*sin(.12*cut+.046*mm.x);
       float bare=smoothstep(.44,.81,chip);
       float lip=smoothstep(.06,.29,chip)*(1.-bare);
-      vec3 maple=mix(vec3(.206,.084,.031),vec3(.67,.374,.145),grain*grain);
+      vec3 maple=mix(vec3(.149,.052,.017),vec3(.68,.345,.153),grain*grain);
       vec3 substrate=maple*(sky+pink+.73*key)+.028*pow(gloss,7.);
       vec3 primer=vec3(.24,.15,.083)*(.68+.45*key);
       // Frost glass, abrade chrome and reveal silver beneath the foil.
