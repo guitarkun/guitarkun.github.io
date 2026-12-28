@@ -178,7 +178,7 @@ function connectFinish(page,read,restore){
         look=last;
       }
     }catch{}
-    relic.restore(look.wear);
+    relic.restore(look.wear,look.color);
     restore(look.color,look.wood,look.muted===true);
     save();
     if(look.page && look.page!==page) enter(look);

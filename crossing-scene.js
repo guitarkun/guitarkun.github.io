@@ -664,9 +664,34 @@ async function shibuya(canvas,files){
    player={model,env}
   }catch(e){console.warn('Street model fallback',e)}
  }
+ // The glass fragments share the street's depth buffer, lens pass and clipping.
+ let shards;
+ function drawFragments(packet,burst){
+  if(!shards){
+   const fx=program(
+    'layout(location=0) in vec3 pos;layout(location=1) in vec4 tint;uniform mat4 clip;out vec4 color;void main(){color=tint;gl_Position=clip*vec4(pos,1.);}',
+    'in vec4 color;out vec4 frag;void main(){frag=color;}');
+   if(!g.getProgramParameter(fx,g.LINK_STATUS))throw Error(g.getProgramInfoLog(fx));
+   const va=g.createVertexArray(),buf=g.createBuffer();
+   g.bindVertexArray(va);g.bindBuffer(g.ARRAY_BUFFER,buf);
+   g.enableVertexAttribArray(0);g.enableVertexAttribArray(1);
+   g.vertexAttribPointer(0,3,g.FLOAT,false,28,0);
+   g.vertexAttribPointer(1,4,g.FLOAT,false,28,12);
+   shards={fx,va,buf,clip:u(fx,'clip')};
+  }
+  const {O,q}=packet.camera;
+  const ground=player.env.ground(O[0],O[1],O[2]+.3).z;
+  const data=burst.mesh(burst.t,rot(inv(q),K),O[2]-ground);
+  g.useProgram(shards.fx);g.uniformMatrix4fv(shards.clip,false,packet.clip);
+  g.bindVertexArray(shards.va);g.bindBuffer(g.ARRAY_BUFFER,shards.buf);
+  g.bufferData(g.ARRAY_BUFFER,data,g.STREAM_DRAW);
+  g.enable(g.BLEND);g.blendFuncSeparate(g.SRC_ALPHA,g.ONE_MINUS_SRC_ALPHA,g.ZERO,g.ZERO);
+  g.drawArrays(g.TRIANGLES,0,data.length/7);g.disable(g.BLEND);
+ }
  function draw(x,y,packet){
   if(!width||!height)return;
   const ar=width/height,factor=clamp((ar-.54)/1.08);
+  const burst=packet?.f.phase==='shatter'?packet.f.burst:null;
   const camera=packet?.camera||view(x,y,ar);
   const {a,b,t,eye:[px,py,pz]}=camera;
   const yaw=a*180/Math.PI,tilt=b*180/Math.PI;
@@ -682,8 +707,8 @@ async function shibuya(canvas,files){
   const floor=Math.max(ar<1.1?.823:.854,.5+.5*t*ar*h/v+.078);
   const size=ar<=.8?.93:ar<=1.2?.86:Math.min(.70,1.09/ar);
   g.uniform2f(viewport,width,height);
-  g.uniform4f(hover,ar<=.8?.41:.425,1-floor,size,studio||overlay?0:1-(packet?.camera.blend||0));
-  if(packet){
+  g.uniform4f(hover,ar<=.8?.41:.425,1-floor,size,studio||overlay||burst?0:1-(packet?.camera.blend||0));
+  if(packet&&!burst){
    const {tail,head:tip,blend}=camera;
    g.uniform4f(body,...tail,blend);
    g.uniform3f(head,...tip);
@@ -693,7 +718,8 @@ async function shibuya(canvas,files){
   g.drawArrays(g.TRIANGLES,0,vertexCount);
   if(packet){
    prepareProjection(packet,m,canvas.clientWidth,canvas.clientHeight);
-   player.model(camera.pose,null,packet.clip);
+   if(!burst||burst.t>1.44)player.model(camera.pose,null,packet.clip);
+   if(burst)drawFragments(packet,burst);
   }
   g.bindVertexArray(null);g.disable(g.DEPTH_TEST);g.bindFramebuffer(g.FRAMEBUFFER,null);
   g.useProgram(post);g.uniform2f(screen,width,height);g.drawArrays(g.TRIANGLES,0,3);
@@ -827,7 +853,7 @@ if(!studio){
     c.O=sum(c.p,rot(c.q,origin));
     c.tail=sum(c.O,rot(c.q,[-.29,0,0]));c.head=sum(c.O,rot(c.q,[.46,0,0]))
    }
-   if(!held&&s.last?.sample===sample&&s.last.x===x&&s.last.y===y&&s.last.t===t&&!s.held)return s.last;
+   if(!held&&!f.burst&&s.last?.sample===sample&&s.last.x===x&&s.last.y===y&&s.last.t===t&&!s.held)return s.last;
    const packet={f,camera:c,zoom:zoom(c.pose),sample,x,y,t};
    s.held=held;
    try{scene.draw(x,y,packet)}catch(e){console.warn('Street pass unavailable',e);fallback();return null}

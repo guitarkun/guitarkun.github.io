@@ -176,7 +176,8 @@ function attachStreet(ctx,input,output){
     const side=s=>s.pan??s.x*s.scale/f.vanX;
     if(f.phase==='held')return position(f.scale,side(f),now);
     const start=now+(f.started-performance.now()-advance)*.001;
-    const path=f.path,last=path[path.length-1];
+    const endpoint=f.fragile&&f.hits[0];
+    const path=endpoint?f.path.slice(0,Math.max(1,Math.round(endpoint.age*ticks))):f.path,last=path[path.length-1];
     const back=start+path.length/ticks+restTime;
     const index=Math.max(0,Math.round((now-start)*ticks)-1);
     const first=path[index]||f;
@@ -637,21 +638,25 @@ const pluck=(()=>{
     finally{if(pendingTap===token)pendingTap=undefined}
   };
   // The impact joins the guitar after the amp, musical echo and rotary.
-  let impactData,impactBuffer,decoding,streetBus,followDepth;
+  let streetBus,followDepth;
+  const knock={url:'impact.mp3'},shatter={url:'glass-break.mp3'};
   const impacts=new Set();
-  function preloadImpact(){
-    return impactData??=fetch('impact.mp3',{priority:'low'}).then(response=>{
+  function preloadImpact(sound=homeColor==='glass'?shatter:knock){
+    return sound.data??=fetch(sound.url,{priority:'low'}).then(response=>{
       if(!response.ok)throw Error('Impact unavailable');
       return response.arrayBuffer();
-    }).catch(()=>{impactData=null;return null});
+    }).catch(()=>{sound.data=null;return null});
   }
-  function prepareImpact(){
-    if(impactBuffer||decoding)return;
-    decoding=preloadImpact().then(data=>data&&ctx.decodeAudioData(data.slice(0)))
-      .then(buffer=>{impactBuffer=buffer})
-      .catch(()=>{impactData=null})
-      .finally(()=>{decoding=null});
+  function prepareImpact(sound=homeColor==='glass'?shatter:knock){
+    if(sound.buffer)return;
+    return sound.decoding??=preloadImpact(sound).then(data=>data&&ctx.decodeAudioData(data.slice(0)))
+      .then(buffer=>{sound.buffer=buffer})
+      .catch(()=>{sound.data=null})
+      .finally(()=>{sound.decoding=null});
   }
+  trigger.prepareGlass=()=>{
+    if(active){if(ctx)prepareImpact(shatter);else preloadImpact(shatter)}
+  };
   trigger.arm=()=>{
     if(active&&(!live||ctx.state!=='running')){
       const token=generation;
@@ -667,10 +672,11 @@ const pluck=(()=>{
   };
   trigger.scheduleHits=async (f,from=0)=>{
     if(!active)return;
-    const id=batch,token=generation,queued=f.hits.slice(from);
+    const id=batch,token=generation,queued=f.hits.slice(from,f.fragile?1:undefined);
+    const fx=f.fragile?shatter:knock;
     try{
       if(!ctx)connect();
-      prepareImpact();
+      const decoded=prepareImpact(fx);
       await ctx.resume();
       if(id!==batch||token!==generation||!active)return;
       const initial=ctx.currentTime,now=performance.now();
@@ -680,19 +686,19 @@ const pluck=(()=>{
       // Offset output buffering while leaving one display refresh for paint.
       const advance=Math.max(0,latency-8);
       followDepth(f,advance);
-      await decoding;
-      if(id!==batch||token!==generation||!active||!impactBuffer)return;
+      await decoded;
+      if(id!==batch||token!==generation||!active||!fx.buffer)return;
       for(const {force,age} of queued){
         const due=f.started+age*1000;
-        if(due<performance.now()-35)continue;
+        if(due<performance.now()-(f.fragile?125:35))continue;
         const src=ctx.createBufferSource(),volume=ctx.createGain();
-        src.buffer=impactBuffer;
-        volume.gain.value=soundOutput.impact*force;
+        src.buffer=fx.buffer;
+        volume.gain.value=soundOutput.impact*(f.fragile?1.4:force);
         src.connect(volume).connect(streetBus);
         impacts.add(src);
         src.onended=()=>{impacts.delete(src);src.disconnect();volume.disconnect()};
         const when=initial+Math.max(0,due-now-advance)*.001;
-        src.start(when,.004);
+        src.start(when,f.fragile?0:.004);
         const panel=document.querySelector('#impact-check');
         if(panel?.tagName){
           const log=[age*1000,now-f.started+1000*(when-initial),latency,now+1000*(when-initial)+latency-due].map(Math.round);
@@ -763,6 +769,7 @@ let paintedPose=null,paintedWidth=0;
 connectFinish('home',()=>({color:homeColor,wood:homeWood,muted:pluck.isMuted()}),(color,wood,muted)=>{
   pluck.restoreMute(muted);
   homeColor=color;homeWood=wood;
+  if(color==='glass')pluck.prepareGlass();
   homeFinish?.apply(color,wood);
   paintedPose=null;
 });
@@ -771,10 +778,119 @@ connectFinish('home',()=>({color:homeColor,wood:homeWood,muted:pluck.isMuted()})
 // Motion is integrated on the near plane with depth in camera-distance
 // units. Project both the model and its contact shadow toward the crossing.
 const gravity=9.80665,restTime=1.6,riseTime=3;
+// Split the entire silhouette in model space, including the neck and headstock.
+// Positions are metres. World gravity is resolved along the local up vector.
+function glassBurst(hit){
+  const pieces=[],rand=Math.random,contact=hit.local||[-.315,0,.02];
+  const hull=relic.outline;
+  function inside(x,y){
+    let yes=false;
+    for(let i=0,j=hull.length-1;i<hull.length;j=i++){
+      const [a,b]=hull[j],[c,d]=hull[i];
+      if((b>y)!==(d>y)&&x<a+(c-a)*(y-b)/(d-b))yes=!yes;
+    }
+    return yes;
+  }
+  function piece(x,y,z,r){
+    const angle=rand()*6.283,spin=(rand()-.5)*36;
+    const dx=x-contact[0],dy=y-contact[1],len=Math.hypot(dx,dy)||1;
+    const v=.7+.35*hit.force+rand()*.55;
+    const speed=[v*(.62*dx/len+(rand()-.5)*2.3),v*(.62*dy/len+(rand()-.5)*2.4),v*(rand()-.5)*2.6];
+    const a=r*(.68+.7*rand()),b=r*(.28+.6*rand());
+    const vertices=[[a,0,0],[-a*.72,b,0],[-a*.43,-b*.81,0],[-a*.2,0,r*.6]];
+    pieces.push({p:[x,y,z],speed,angle,spin,vertices,glow:rand(),delay:rand()*.13});
+  }
+  for(let i=0;i<290;i++){
+    let x,y;
+    do{x=-497+rand()*472;y=-165+rand()*330}while(!inside(x,y));
+    piece(x*.001,y*.001,(rand()-.5)*.039,.008+.042*rand()**1.6);
+  }
+  for(let i=0;i<91;i++){
+    const x=-.157+i*.0072;
+    piece(x,(rand()-.5)*(x>.35?.068:.049),.015,.009+.02*rand());
+  }
+  const data=new Float32Array(pieces.length*4*3*7);
+  function mesh(t,up,floor){
+    let k=0;
+    for(const {p,speed,angle,spin,vertices,glow,delay} of pieces){
+      const dot=v=>up[0]*v[0]+up[1]*v[1]+up[2]*v[2];
+      const h=Math.max(0,dot(p)+floor-.017);
+      const u=dot(speed),v=Math.max(.38,u+1.3);
+      const land=(v+Math.sqrt(v*v+2*gravity*h))/gravity;
+      const air=Math.min(land,t),after=t-air;
+      const kick=(gravity*land-v)*.31;
+      const bounce=Math.max(0,after*(kick-.5*gravity*after));
+      const dz=air*(v-.5*gravity*air)+bounce;
+      const travel=air+.083*(1-Math.exp(-after*8));
+      const gather=smooth((t-.81-delay)/.57);
+      const scatter=1-gather;
+      const pos=p.map((x,i)=>x+scatter*((speed[i]-u*up[i])*travel+up[i]*dz));
+      const rot=spin*travel*scatter,co=Math.cos(rot),si=Math.sin(rot);
+      const a=angle+.7*rot,c=Math.cos(a),s=Math.sin(a);
+      const verts=vertices.map(([x,y,z])=>{
+        const b=y*co-z*si;
+        return [pos[0]+x*c-b*s,pos[1]+x*s+b*c,pos[2]+y*si+z*co]
+      });
+      // Facets alternate between transmitted sky and a sharp specular flash.
+      const opacity=1-smooth((t-1.41)/.19);
+      for(let face=0;face<4;face++){
+        const light=.5+.5*Math.cos(2*a+rot*.48+face*2.31);
+        const flash=light**6;
+        const r=.25+.44*light+.5*flash+.17*glow;
+        const g=.56+.34*light+.26*flash;
+        const b=.83+.17*light;
+        const alpha=(.37+.39*glow+.23*flash)*opacity;
+        for(let j=0;j<3;j++){
+          const V=verts[(face+j)%4];
+          data[k++]=V[0];data[k++]=V[1];data[k++]=V[2];
+          data[k++]=r;data[k++]=g;data[k++]=b;data[k++]=alpha;
+        }
+      }
+    }
+    return data;
+  }
+  return {mesh,t:0};
+}
+// The close-up lens throw and the poster fallback have no street depth buffer.
+// Project the same spinning facets with the overlay camera.
+function lensBurst(f,pose,goal){
+  const burst=f.burst,t=burst.t;
+  if(!burst.sheet){
+    const sheet=burst.sheet=document.createElement('canvas');
+    sheet.style.cssText='position:fixed;inset:0;width:100%;height:100%;z-index:1;pointer-events:none';
+    const ratio=Math.min(devicePixelRatio||1,1.6,Math.sqrt(2000000/(innerWidth*innerHeight)));
+    sheet.width=Math.ceil(innerWidth*ratio);sheet.height=Math.ceil(innerHeight*ratio);
+    stage.parentNode.insertBefore(sheet,stage);
+    burst.pen=sheet.getContext('2d');
+    burst.pen?.scale(ratio,ratio);
+  }
+  const pen=burst.pen;
+  if(!pen)return;
+  pen.clearRect(0,0,innerWidth,innerHeight);
+  const p=smooth((t-.74)/.77),q=spinPose.settle(pose,goal,p);
+  const m=poseMatrix(q),start=poseMatrix(pose),glass=f.glass;
+  const zoom=(glass?.sx??f.scale)*(1-p)+p;
+  const scale=.88*f.w*draw.project(q)*zoom;
+  const x=f.cx+(f.x*f.scale+(f.vanX-f.cx)*(1-f.scale)+(glass?.dx||0))*(1-p);
+  const y=f.cy+(f.y*f.scale+(f.vanY-f.cy)*(1-f.scale)+(glass?.dy||0))*(1-p);
+  const data=burst.mesh(t,[start[1],start[4],start[7]],Math.max(.12,(f.floor-y)/scale));
+  for(let i=0;i<data.length;i+=21){
+    pen.beginPath();
+    for(let j=i;j<i+21;j+=7){
+      const a=data[j],b=data[j+1],c=data[j+2];
+      const k=scale/Math.max(.51,1-.43*(m[2]*a+m[5]*b+m[8]*c));
+      const X=x+k*(m[0]*a+m[3]*b+m[6]*c),Y=y-k*(m[1]*a+m[4]*b+m[7]*c+.052);
+      if(j===i)pen.moveTo(X,Y);else pen.lineTo(X,Y);
+    }
+    pen.fillStyle='rgba('+Math.round(data[i+3]*255)+','+Math.round(data[i+4]*255)+','+Math.round(data[i+5]*255)+','+data[i+6].toFixed(2)+')';
+    pen.fill();
+  }
+}
+
 let flight=null;
 function toss(vx,vy,distance){
   const w=stage.clientWidth,speed=Math.hypot(vx,vy);
-  if(!draw||!w||reduced.matches||distance<Math.max(32,Math.min(100,.1*w))||
+  if(flight?.burst||!draw||!w||reduced.matches||distance<Math.max(32,Math.min(100,.1*w))||
     speed<Math.min(2100,2.2*w))return;
   const unit=Math.min(w,innerHeight*1.2),h=stage.clientHeight;
   const floor=shade.offsetTop,cy=stage.offsetTop;
@@ -798,18 +914,24 @@ function leaveStreet(){
   stage.style.opacity='';shade.style.visibility='';
   paintedPose=null;
 }
-function resetFlight(){
+function resetFlight(keepTail=false){
   window.guitarStreet?.overlay?.(false);
   if(flight?.world)leaveStreet();
-  if(flight){pluck.cancelHits();pluck.position(null)}
-  if(flight?.screen)play.style.pointerEvents='';
+  if(flight){if(keepTail!==true)pluck.cancelHits();pluck.position(null)}
+  if(flight?.burst){
+    flight.burst.sheet?.remove();
+    stage.style.opacity='';shade.style.visibility='';
+    paintedPose=null;
+  }
+  if(flight?.screen||flight?.burst)play.style.pointerEvents='';
   flight=null;
 }
+window.addEventListener('pagehide',resetFlight);
 window.addEventListener('resize',resetFlight);
 window.addEventListener('blur',resetFlight);
 document.addEventListener('visibilitychange',resetFlight);
 play.addEventListener('pointerdown',e=>{
-  if(flight&&e.isPrimary&&e.button===0){
+  if(flight&&!flight.burst&&e.isPrimary&&e.button===0){
     if(flight.screen){
       if(flight.phase!=='recover'||flight.fade<.86)return;
       flight.screen=false;
@@ -890,6 +1012,7 @@ function plan(f,pose,dx,dy,prior=null){
   spin.stop();
   window.guitarStreet?.overlay?.(false);
   pluck.cancelHits();
+  f.fragile=homeColor==='glass';
   f.started=performance.now();
   f.path=[];f.hits=[];f.arc=0;f.rise=0;f.nextChip=0;
   const speed=Math.hypot(dx,dy)||1;
@@ -933,11 +1056,13 @@ function extendFlight(f){
   const s=f.world;
   let sent=0,followAt=0;
   function pump(){
-    if(f!==flight||f.world!==s||f.phase==='held')return;
+    if(f!==flight||f.world!==s||f.burst||f.phase==='held')return;
     const start=performance.now();
     let more=true;
     do{more=!s.motion.next().done}while(more&&performance.now()-start<4);
-    if(!more)s.done=true;
+    if(!more||f.fragile&&f.hits.length){
+      s.done=true;more=false;
+    }
     if(f.path.length>=followAt||!more||f.hits.length>sent){
       pluck.scheduleHits(f,sent);
       sent=f.hits.length;followAt=f.path.length+24;
@@ -955,11 +1080,36 @@ function animateThrow(now,goal){
     f.phase='air';
   }
   const age=Math.max(0,(now-f.started)*.001);
+  // Only the first actual contact breaks the glass, even on a skipped frame.
+  const contact=f.fragile&&f.hits[0];
+  const since=contact?age-contact.age:-1;
+  if(contact&&since>=0){
+    if(!f.burst){
+      const at=Math.max(0,Math.min(f.path.length-1,Math.round(contact.age*ticks)-1));
+      const impact=f.path[at];
+      Object.assign(f,impact);f.sample=impact;
+      f.burst=glassBurst(contact);
+      play.style.pointerEvents='none';
+      spin.stop();orbit=null;
+    }
+    f.burst.t=since;
+    if(since<restTime){
+      f.phase='shatter';
+      if(!f.world)lensBurst(f,f.sample.pose,goal);
+      return f.sample.pose||goal;
+    }
+    if(!f.world||since>=restTime+riseTime){
+      orbit=null;resetFlight(true);return goal;
+    }
+    f.phase='return';f.rise=since-restTime;
+    return goal;
+  }
   const i=Math.max(0,Math.min(f.path.length-1,Math.round(age*ticks)-1));
   const sample=f.path[i];
   // Contacts are predicted ahead of playback. Commit only those reached
   // on the visible timeline, independent of sound, even on a skipped frame.
   while(f.nextChip<f.hits.length && f.hits[f.nextChip].age<=sample.age+1e-7){
+    if(f.fragile)break;
     relic.strike(f.hits[f.nextChip++]);
   }
   Object.assign(f,sample);
@@ -1062,7 +1212,7 @@ const spin=attachSpin(play,()=>stage.clientWidth,(dx,dy)=>{
 },toss);
 // The same throw is available from the focused play button without a drag.
 play.addEventListener('keydown',e=>{
-  if(flight?.screen||e.repeat||e.altKey||e.ctrlKey||e.metaKey||e.shiftKey||spin.held||reduced.matches||!draw)return;
+  if(flight?.burst||flight?.screen||e.repeat||e.altKey||e.ctrlKey||e.metaKey||e.shiftKey||spin.held||reduced.matches||!draw)return;
   const dir={ArrowUp:[0,-1],ArrowDown:[0,1],ArrowLeft:[-1,0],ArrowRight:[1,0]}[e.key];
   if(!dir)return;
   e.preventDefault();
@@ -1235,6 +1385,17 @@ function frame(now){
         requestAnimationFrame(frame);return
       }
       resetFlight();currentPose=goal;
+    }
+    if(flight?.burst){
+      const join=smooth((flight.burst.t-1.39)/.19);
+      stage.style.opacity=String(join);shade.style.visibility='hidden';
+      if(join>0){
+        currentPose=goal;
+        draw(goal);
+        canvas.style.filter='';
+        stage.style.transform='translate(-50%,-50%)';
+      }
+      requestAnimationFrame(frame);return;
     }
     // Keep the last WebGL frame during subpixel idle motion. The CSS
     // float and shadow still advance on every frame. Compare against the

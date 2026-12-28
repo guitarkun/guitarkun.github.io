@@ -6,7 +6,7 @@
 const relic=(()=>{
   const rim=[[-496,38],[-488,95],[-468,137],[-435,162],[-386,166],[-337,155],[-296,140],[-250,122],[-204,121],[-162,133],[-120,146],[-78,149],[-42,137],[-27,117],[-69,98],[-103,64],[-166,-40],[-168,-75],[-118,-95],[-88,-112],[-106,-137],[-156,-139],[-200,-125],[-235,-119],[-276,-130],[-321,-150],[-365,-164],[-410,-166],[-455,-151],[-482,-114],[-494,-70],[-498,-14]];
 
-  let glass=false,protectedFinish=false;
+  let protectedFinish=false;
   const marks=[];
   let pixels=null,version=0;
   function nearest(x,y){
@@ -73,69 +73,6 @@ const relic=(()=>{
     for(const n of [1,14,31,54,77,100])if(from<n&&n<=to)chip(i,n);
   }
 
-  // A fracture is a stable network. Extend its existing branches on later hits.
-  // The two halves of the atlas still refer to separate physical surfaces.
-  function fracture([x,y,back,dir,seed,level]){
-    if(!pixels)pixels=new Uint8Array(512*1024);
-    const rand=()=>((seed=Math.imul(seed,1664525)+1013904223>>>0)/4294967296);
-    const base=back*262144;
-    function line(a,b,width){
-      const dx=b[0]-a[0],dy=b[1]-a[1],steps=Math.ceil(Math.hypot(dx,dy)*1.4)||1;
-      for(let i=0;i<=steps;i++){
-        const X=a[0]+dx*i/steps,Y=a[1]+dy*i/steps;
-        for(let v=Math.max(0,Math.floor(Y)-1);v<=Math.min(511,Y+2);v++)
-          for(let u=Math.max(0,Math.floor(X)-1);u<=Math.min(511,X+2);u++){
-            const d=(u-X)**2+(v-Y)**2,at=base+512*v+u;
-            const ink=Math.round(255*Math.min(1,width+.46-d));
-            if(ink>pixels[at])pixels[at]=ink;
-          }
-      }
-    }
-    const center=[494+.92*x,256+.92*y];
-    const step=(p,t,r)=>[p[0]+r*Math.cos(t),p[1]+r*Math.sin(t)];
-    const rays=6+Math.floor(rand()*4),phase=dir+rand()*1.4;
-    const limit=22+1.62*level;
-    const rings=[[],[],[]];
-    for(let i=0;i<rays;i++){
-      let angle=phase+(i+rand()*.58)*Math.PI*2/rays,p=center,d=0;
-      const strength=.52+rand()*.78;
-      for(let j=0;j<16;j++){
-        angle+=(rand()-.5)*.55;
-        const span=(j<3?3+j*3:10+rand()*12)*(.68+rand()*.65);
-        const q=step(p,angle,span);
-        if(j<3)rings[j].push(q);
-        // Generate the entire path from the seed, drawing only the exposed part.
-        const visible=d<limit*strength;
-        if(visible)line(p,q,j<2 ? 1.18 : j<5 ? .78 : .46);
-        if(j>1&&rand()<.28){
-          const t=angle+(rand()<.5?-1:1)*(.35+rand()*.72);
-          const fork=step(p,t,5+rand()*12);
-          const tip=step(fork,t+.5*rand()-.25,5+rand()*10);
-          if(visible){line(p,fork,.44);line(fork,tip,.26)}
-        }
-        d+=span;p=q;
-      }
-    }
-    rings.forEach((ring,j)=>ring.forEach((a,i)=>{
-      if(rand()<.7-.18*j)line(a,ring[(i+1)%rays],.52);
-    }));
-  }
-  function breakGlass(x,y,back,dir,f){
-    let near=null,distance=Infinity,count=0;
-    for(const m of marks){
-      if(m[2]!==back)continue;
-      count++;
-      const d=Math.hypot(m[0]-x,m[1]-y);
-      if(d<distance){distance=d;near=m}
-    }
-    if(distance>49&&count<11){
-      near=[Math.round(x),Math.round(y),back,dir,Math.floor(Math.random()*4294967296),0];
-      marks.push(near);
-    }
-    if(!near||near[5]>=100)return;
-    near[5]=Math.min(100,near[5]+Math.round(6+24*f));
-    fracture(near);version++;
-  }
   function strike(hit){
     if(protectedFinish)return;
     const f=Math.min(1,Math.max(.1,hit.force));
@@ -145,11 +82,6 @@ const relic=(()=>{
     const back=(z<0 || (z===0&&Math.random()<.5))?1:0;
     const {X,Y,dir}=nearest(x,y),c=Math.cos(dir),s=Math.sin(dir);
     const inset=(x-X)*s-(y-Y)*c;
-    if(glass){
-      const pad=Math.max(0,7-inset);
-      breakGlass(x+pad*s,y-pad*c,back,dir,f);
-      return;
-    }
     // The collision proxy is rounded. Keep planar contacts inside the face.
     // Glancing blows scrape in from the contact, with some small rim nicks.
     const flat=inset>24;
@@ -173,8 +105,7 @@ const relic=(()=>{
     grow(mark,before,mark[5]);version++;
   }
   function restore(saved,color){
-    glass=color==='glass';
-    protectedFinish=color==='metal'||color==='hologram';
+    protectedFinish=color==='glass'||color==='metal'||color==='hologram';
     pixels=null;marks.length=0;version++;
     if(protectedFinish||!Array.isArray(saved))return;
     for(const a of saved.slice(0,144)){
@@ -182,11 +113,10 @@ const relic=(()=>{
       const [x,y,b,dir,seed,n]=a;
       if(x< -540||x>0||Math.abs(y)>220||(b!==0&&b!==1)||n<1||n>100)continue;
       marks.push(a.slice());
-      if(glass)fracture(a);
-      else grow(a,0,n);
+      grow(a,0,n);
     }
   }
-  return {strike,restore,save:()=>marks.length?marks.map(a=>a.slice()):undefined,
+  return {strike,restore,outline:rim,save:()=>marks.length?marks.map(a=>a.slice()):undefined,
           get pixels(){return pixels},get version(){return version}};
 })();
 
@@ -306,7 +236,7 @@ void main(){
     }
     col=col*(1.-dot(layer,vec3(1.)))+finish;
   }
-  if(shell>.5 && worn>.5 && layer.y+layer.z<.01){
+  if(shell>.5 && worn>.5 && layer.x+layer.y+layer.z<.01){
     // Undo the pose before measuring depth. The v02 faces are at +/-23.118 mm.
     // Unroll the fillet past the silhouette instead of extruding each chip
     // through the side. Keep the grain and the fracture pattern in model space.
@@ -331,18 +261,7 @@ void main(){
     float front=texture2D(scars,uvWear).r;
     float back=texture2D(scars,uvWear+vec2(0.,.5)).r;
     float chip=mix(back,front,smoothstep(-4.,4.,z));
-    if(layer.x>.5){
-      // A glint and its refracted dark edge. The far face shows through faintly.
-      vec2 side=vec2(.00195,.00068);
-      float inner=mix(front,back,smoothstep(-4.,4.,z));
-      float shadow=mix(texture2D(scars,uvWear+vec2(0.,.5)+side).r,
-                       texture2D(scars,uvWear+side).r,smoothstep(-4.,4.,z));
-      float crack=smoothstep(.03,.71,max(chip,inner*.32));
-      float bevel=smoothstep(.04,.73,shadow);
-      col=mix(col,vec3(.023,.11,.21),bevel*.88);
-      col=mix(col,vec3(.91,.986,1.15)+.4*fres,crack);
-      alpha=mix(alpha,.98,max(bevel*.86,crack));
-    }else if(chip>.01){
+    if(chip>.01){
       float cut=mm.y+.041*mm.x+.53*z+1.5*sin(.026*mm.x+.06*mm.y+.037*z);
       float vein=sin(.55*cut+1.5*sin(.14*cut)+.018*mm.x);
       float grain=.82+.06*vein+.048*sin(cut*2.27+.75*vein)+.065*sin(.12*cut+.046*mm.x);
