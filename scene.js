@@ -780,7 +780,30 @@ connectFinish('home',()=>({color:homeColor,wood:homeWood,muted:pluck.isMuted()})
 const gravity=9.80665,restTime=1.6,riseTime=3;
 const glassSpawnTime=1.30;
 let arrival=null;
-// Split the entire silhouette in model space, including the neck and headstock.
+// Keep the fitted neck as one rigid part. As the lower end lands, the
+// other end tips down under gravity. All coordinates are in model space.
+function fallingNeck(t,up,floor){
+  const [x,y,z]=up,r=Math.hypot(y,z);
+  const half=.333,pivot=[.166,0,.021];
+  const height=floor+pivot[0]*x+pivot[2]*z;
+  const clearance=.034+.013*Math.abs(y);
+  const room=Math.max(0,height-clearance);
+  const fall=.5*gravity*t*t-.32*t;
+  const end=Math.asin(Math.max(-1,Math.min(1,x)));
+  const limit=Math.asin(Math.min(1,Math.max(0,room-fall)/half));
+  // Blend in the floor constraint over the first frames so even a
+  // tip-first impact starts exactly at the attached pose.
+  const angle=(Math.max(-limit,Math.min(limit,end+.65*t))-end)*smooth(t/.075);
+  const h=-Math.sin(angle*.5);
+  const turn=poseMatrix([0,r>1e-6?h*z/r:h,r>1e-6?-h*y/r:0,Math.cos(angle*.5)]);
+  const land=(.32+Math.sqrt(.32*.32+2*gravity*room))/gravity;
+  const after=Math.max(0,t-land);
+  const bounce=Math.max(0,after*(.15*(gravity*land-.32)-.5*gravity*after));
+  const drop=Math.min(room,fall)-bounce;
+  const shift=pivot.map((v,i)=>v-turn[i]*pivot[0]-turn[6+i]*pivot[2]-up[i]*drop);
+  return {turn,shift,drop,alpha:1-smooth((t-.80)/.30)};
+}
+// Only the glass body produces shards.
 // Positions are metres. World gravity is resolved along the local up vector.
 function glassBurst(hit){
   const pieces=[],rand=Math.random,contact=hit.local||[-.315,0,.02];
@@ -806,10 +829,6 @@ function glassBurst(hit){
     let x,y;
     do{x=-497+rand()*472;y=-165+rand()*330}while(!inside(x,y));
     piece(x*.001,y*.001,(rand()-.5)*.039,.008+.042*rand()**1.6);
-  }
-  for(let i=0;i<91;i++){
-    const x=-.157+i*.0072;
-    piece(x,(rand()-.5)*(x>.35?.068:.049),.015,.009+.02*rand());
   }
   const data=new Float32Array(pieces.length*4*3*7);
   function mesh(t,up,floor){
@@ -849,7 +868,7 @@ function glassBurst(hit){
     }
     return data;
   }
-  return {mesh,t:0};
+  return {mesh,neck:fallingNeck,t:0};
 }
 // The close-up lens throw and the poster fallback have no street depth buffer.
 // Project the same spinning facets with the overlay camera.
@@ -865,14 +884,21 @@ function lensBurst(f,pose){
     burst.pen?.scale(ratio,ratio);
   }
   const pen=burst.pen;
-  if(!pen)return;
-  pen.clearRect(0,0,innerWidth,innerHeight);
   // Keep the impact projection fixed. Only gravity moves the remaining pieces.
   const m=poseMatrix(pose),glass=f.glass;
   const scale=.88*f.w*draw.project(pose)*(glass?.sx??f.scale);
   const x=f.cx+f.x*f.scale+(f.vanX-f.cx)*(1-f.scale)+(glass?.dx||0);
   const y=f.cy+f.y*f.scale+(f.vanY-f.cy)*(1-f.scale)+(glass?.dy||0);
-  const data=burst.mesh(t,[m[1],m[4],m[7]],Math.max(.12,(f.floor-y)/scale));
+  const up=[m[1],m[4],m[7]],floor=Math.max(.12,(f.floor-y)/scale);
+  const neck=burst.neck(t,up,glass?3:floor);
+  // Move the overlay itself down so gravity cannot clip the neck at the
+  // small model canvas boundary. Keep rotation about its own centre.
+  neck.shift=neck.shift.map((v,i)=>v+up[i]*neck.drop);
+  const slide=glass ? .55*t*scale : 0;
+  burst.overlay={x:x-f.cx-slide,y:y-f.cy+neck.drop*scale,zoom:glass?.sx??f.scale,neck};
+  if(!pen)return;
+  pen.clearRect(0,0,innerWidth,innerHeight);
+  const data=burst.mesh(t,up,floor);
   for(let i=0;i<data.length;i+=21){
     pen.beginPath();
     for(let j=i;j<i+21;j+=7){
@@ -1390,7 +1416,13 @@ function frame(now){
       resetFlight();currentPose=goal;
     }
     if(flight?.burst){
-      stage.style.opacity='0';shade.style.visibility='hidden';
+      const a=flight.burst.overlay;
+      if(a?.neck.alpha>.001){
+        draw(currentPose,null,null,a.neck);
+        stage.style.transform='translate(-50%,-50%) translate('+a.x+'px,'+a.y+'px) scale('+a.zoom+')';
+        stage.style.opacity='1';
+      }else stage.style.opacity='0';
+      shade.style.visibility='hidden';
       requestAnimationFrame(frame);return;
     }
     // Keep the last WebGL frame during subpixel idle motion. The CSS

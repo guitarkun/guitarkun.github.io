@@ -131,14 +131,21 @@ uniform mat3 rotation;
 uniform float framing;
 varying vec3 N, P;
 varying vec2 tex, localPos;
-vec3 pose(vec3 v){
-  return rotation*vec3(v.x,-v.z,v.y);
-}
+uniform float looseNeck;
+uniform vec3 neckShift;
+uniform mat3 neckTurn;
 void main(){
   tex=uv;
   localPos=vec2(pos.x,-pos.z);
-  N=pose(normal);
-  P=pose(pos+offset);
+  vec3 local=pos+offset;
+  vec3 v=vec3(local.x,-local.z,local.y);
+  vec3 n=vec3(normal.x,-normal.z,normal.y);
+  if(looseNeck>0.){
+    v=neckTurn*v+neckShift;
+    n=neckTurn*n;
+  }
+  N=rotation*n;
+  P=rotation*v;
   float lens=1.0-.43*P.z;
   gl_Position=vec4(framing*vec2(P.x*1.76,(P.y+0.052)*2.816),-P.z,lens);
 }`;
@@ -147,7 +154,7 @@ precision highp float;
 varying vec3 N,P;
 varying vec2 tex, localPos;
 uniform sampler2D wood,scars;
-uniform float worn;
+uniform float worn,looseNeck;
 uniform int kind;
 uniform vec3 paint;
 uniform vec3 offset, priorPaint, priorCoat;
@@ -179,6 +186,9 @@ vec3 chrome(vec3 n,vec3 v,vec2 p,float edge){
   return metal*metal+vec3(.024,.027,.033);
 }
 void main(){
+  // v02 packs body fittings with the frets. Trim those and the long
+  // strings at the heel, excluding the strap button above the fretboard.
+  if(looseNeck>0. && (localPos.x+offset.x<-.1673 || localPos.y-offset.z>.060))discard;
   vec3 n=normalize(N);
   vec3 view=normalize(vec3(0.,0.,2.32)-P);
   vec3 L=normalize(vec3(-.56,.78,.9));
@@ -278,6 +288,7 @@ void main(){
   }
   col+=vec3(.35,.38,.4)*bead;
   col=min(col,vec3(.88))+.12*(1.-exp(-max(vec3(0.),col-.88)*8.33));
+  if(looseNeck>0.)alpha*=looseNeck;
   gl_FragColor=vec4(pow(max(col,vec3(0.)),vec3(.4545))*alpha,alpha);
 }`;
 // Undo _tools/pack.cjs in place. Each accessor occupies its own view in v02.
@@ -408,7 +419,7 @@ async function openModel(canvas,source,street=null) {
     if(src===vertexSource){
       return '#version 300 es\n'+src.replaceAll('attribute ','in ').replaceAll('varying ','out ')
        .replace('uniform float framing;', 'uniform mat4 worldClip;')
-       .replace(/  float lens=[^}]+/, '  vec3 local=pos+offset; gl_Position=worldClip*vec4(local.x,-local.z,local.y,1.);');
+       .replace(/  float lens=[^}]+/, '  gl_Position=worldClip*vec4(v,1.);');
     }
     return '#version 300 es\nout highp vec4 fragColor;\n'+src.replaceAll('varying ','in ').replaceAll('texture2D(','texture(')
       .replace('gl_FragColor','fragColor').replace('*alpha,alpha);','*alpha,alpha<1.?alpha:0.);');
@@ -427,7 +438,7 @@ async function openModel(canvas,source,street=null) {
   gl.useProgram(program);
   if(street){gl.bindVertexArray(vao);gl.activeTexture(gl.TEXTURE4)}
   const uniforms={};
-  for(const name of ['rotation','framing','worldClip','offset','paint','kind','wood','scars','worn','coat','shell','city','spread','priorPaint','priorCoat']) uniforms[name]=gl.getUniformLocation(program,name);
+  for(const name of ['rotation','neckTurn','neckShift','looseNeck','framing','worldClip','offset','paint','kind','wood','scars','worn','coat','shell','city','spread','priorPaint','priorCoat']) uniforms[name]=gl.getUniformLocation(program,name);
   const slots=['pos','normal','uv'].map(name=>gl.getAttribLocation(program,name));
   gl.bindTexture(gl.TEXTURE_2D,gl.createTexture());
   gl.texImage2D(gl.TEXTURE_2D,0,gl.RGBA,gl.RGBA,gl.UNSIGNED_BYTE,maple);
@@ -510,7 +521,9 @@ async function openModel(canvas,source,street=null) {
       if(!buffers.has(attrs.POSITION))bound(attrs.POSITION,translation);
       const fields=[attrs.POSITION,attrs.NORMAL,attrs.TEXCOORD_0].map(id=>id===undefined?null:buffer(id));
       const mat=asset.materials[prim.material],material=mat.pbrMetallicRoughness;
-      list.push({shell:asset.meshes[node.mesh].name==='Body • double cutaway',translation,fields,indices:buffer(prim.indices,true),kind:material.baseColorTexture?4:prim.material,material,fitting:mat.name==='Tuners and switch'});
+      const name=asset.meshes[node.mesh].name;
+      const neckPart=['Neck • C profile','Fret 01','Truss opening','Nut','String 6 • head'].includes(name);
+      list.push({neckPart,shell:name==='Body • double cutaway',translation,fields,indices:buffer(prim.indices,true),kind:material.baseColorTexture?4:prim.material,material,fitting:mat.name==='Tuners and switch'});
     }
     for(const child of node.children||[])load(child,translation);
   }
@@ -534,7 +547,7 @@ async function openModel(canvas,source,street=null) {
   }
   const coated=list.filter(item=>item.coated),opaque=list.filter(item=>!item.coated);
   const plain=[0,0,0];
-  const render=(pose,bounds,clip)=>{
+  const render=(pose,bounds,clip,neck=null)=>{
     if(street){
       gl.useProgram(program);gl.bindVertexArray(vao);gl.activeTexture(gl.TEXTURE5);
       gl.uniformMatrix4fv(uniforms.worldClip,false,clip)
@@ -547,8 +560,14 @@ async function openModel(canvas,source,street=null) {
     if(!street)gl.clear(gl.COLOR_BUFFER_BIT|gl.DEPTH_BUFFER_BIT);
     const matrix=poseMatrix(pose);
     gl.uniformMatrix3fv(uniforms.rotation,false,matrix);
+    gl.uniform1f(uniforms.looseNeck,neck?neck.alpha:0);
+    if(neck){
+      gl.uniformMatrix3fv(uniforms.neckTurn,false,neck.turn);
+      gl.uniform3fv(uniforms.neckShift,neck.shift);
+    }
     if(!street)gl.uniform1f(uniforms.framing,framingFor(matrix,corners,bounds));
     function drawItem(item){
+      if(neck&&!item.neckPart)return;
       gl.uniform3fv(uniforms.coat,item.coated?weights:plain);
       gl.uniform1f(uniforms.spread,item.coated&&wash?wash.radius:0);
       if(item.coated&&wash){
@@ -573,17 +592,18 @@ async function openModel(canvas,source,street=null) {
       gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER,idx.handle);
       gl.drawElements(gl.TRIANGLES,idx.count,idx.type,idx.start);
     }
-    if(weights[0]||wash?.from.weights[0]){
+    if(neck||weights[0]||wash?.from.weights[0]){
       // Resolve only the nearest glass surface. This avoids accumulating
       // opacity over double-sided, overlapping triangles as the body turns.
-      opaque.forEach(drawItem);
+      const transparent=neck?list:coated;
+      if(!neck)opaque.forEach(drawItem);
       gl.colorMask(false,false,false,false);
-      coated.forEach(drawItem);
+      transparent.forEach(drawItem);
       gl.colorMask(true,true,true,true);
       gl.depthFunc(gl.EQUAL);
       gl.enable(gl.BLEND);
       if(street)gl.blendFuncSeparate(gl.ONE,gl.ONE_MINUS_SRC_ALPHA,gl.ZERO,gl.ZERO);else gl.blendFunc(gl.ONE,gl.ONE_MINUS_SRC_ALPHA);
-      coated.forEach(drawItem);
+      transparent.forEach(drawItem);
       gl.disable(gl.BLEND);
       gl.depthFunc(gl.LESS);
     }else list.forEach(drawItem);

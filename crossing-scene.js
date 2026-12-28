@@ -681,7 +681,10 @@ async function shibuya(canvas,files){
   }
   const {O,q}=packet.camera;
   const ground=player.env.ground(O[0],O[1],O[2]+.3).z;
-  const data=burst.mesh(burst.t,rot(inv(q),K),O[2]-ground);
+  const up=rot(inv(q),K),floor=O[2]-ground;
+  const neck=burst.neck(burst.t,up,floor);
+  if(neck.alpha>.001)player.model(packet.camera.pose,null,packet.clip,neck);
+  const data=burst.mesh(burst.t,up,floor);
   g.useProgram(shards.fx);g.uniformMatrix4fv(shards.clip,false,packet.clip);
   g.bindVertexArray(shards.va);g.bindBuffer(g.ARRAY_BUFFER,shards.buf);
   g.bufferData(g.ARRAY_BUFFER,data,g.STREAM_DRAW);
