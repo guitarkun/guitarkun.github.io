@@ -460,7 +460,7 @@ function attachStreet(ctx,input,output){
     position(first.scale,side(first),now);
     for(let i=index+2;i<path.length;i+=2)position(path[i].scale,side(path[i]),start+path[i].age);
     if(index<path.length)position(last.scale,side(last),start+path.length/ticks);
-    if(f.world&&!f.world.done)return;
+    if(endpoint||(f.world&&!f.world.done))return;
     const steps=Math.ceil(riseTime*ticks/3);
     for(let i=1;i<=steps;i++){
       const t=back+riseTime*i/steps;
@@ -1054,6 +1054,8 @@ connectFinish('home',()=>({color:homeColor,wood:homeWood,muted:pluck.isMuted()})
 // Motion is integrated on the near plane with depth in camera-distance
 // units. Project both the model and its contact shadow toward the crossing.
 const gravity=9.80665,restTime=1.6,riseTime=3;
+const glassSpawnTime=1.30;
+let arrival=null;
 // Split the entire silhouette in model space, including the neck and headstock.
 // Positions are metres. World gravity is resolved along the local up vector.
 function glassBurst(hit){
@@ -1098,17 +1100,15 @@ function glassBurst(hit){
       const bounce=Math.max(0,after*(kick-.5*gravity*after));
       const dz=air*(v-.5*gravity*air)+bounce;
       const travel=air+.083*(1-Math.exp(-after*8));
-      const gather=smooth((t-.81-delay)/.57);
-      const scatter=1-gather;
-      const pos=p.map((x,i)=>x+scatter*((speed[i]-u*up[i])*travel+up[i]*dz));
-      const rot=spin*travel*scatter,co=Math.cos(rot),si=Math.sin(rot);
+      const pos=p.map((x,i)=>x+(speed[i]-u*up[i])*travel+up[i]*dz);
+      const rot=spin*travel,co=Math.cos(rot),si=Math.sin(rot);
       const a=angle+.7*rot,c=Math.cos(a),s=Math.sin(a);
       const verts=vertices.map(([x,y,z])=>{
         const b=y*co-z*si;
         return [pos[0]+x*c-b*s,pos[1]+x*s+b*c,pos[2]+y*si+z*co]
       });
       // Facets alternate between transmitted sky and a sharp specular flash.
-      const opacity=1-smooth((t-1.41)/.19);
+      const opacity=1-smooth((t-.59-delay)/.39);
       for(let face=0;face<4;face++){
         const light=.5+.5*Math.cos(2*a+rot*.48+face*2.31);
         const flash=light**6;
@@ -1129,7 +1129,7 @@ function glassBurst(hit){
 }
 // The close-up lens throw and the poster fallback have no street depth buffer.
 // Project the same spinning facets with the overlay camera.
-function lensBurst(f,pose,goal){
+function lensBurst(f,pose){
   const burst=f.burst,t=burst.t;
   if(!burst.sheet){
     const sheet=burst.sheet=document.createElement('canvas');
@@ -1143,13 +1143,12 @@ function lensBurst(f,pose,goal){
   const pen=burst.pen;
   if(!pen)return;
   pen.clearRect(0,0,innerWidth,innerHeight);
-  const p=smooth((t-.74)/.77),q=spinPose.settle(pose,goal,p);
-  const m=poseMatrix(q),start=poseMatrix(pose),glass=f.glass;
-  const zoom=(glass?.sx??f.scale)*(1-p)+p;
-  const scale=.88*f.w*draw.project(q)*zoom;
-  const x=f.cx+(f.x*f.scale+(f.vanX-f.cx)*(1-f.scale)+(glass?.dx||0))*(1-p);
-  const y=f.cy+(f.y*f.scale+(f.vanY-f.cy)*(1-f.scale)+(glass?.dy||0))*(1-p);
-  const data=burst.mesh(t,[start[1],start[4],start[7]],Math.max(.12,(f.floor-y)/scale));
+  // Keep the impact projection fixed. Only gravity moves the remaining pieces.
+  const m=poseMatrix(pose),glass=f.glass;
+  const scale=.88*f.w*draw.project(pose)*(glass?.sx??f.scale);
+  const x=f.cx+f.x*f.scale+(f.vanX-f.cx)*(1-f.scale)+(glass?.dx||0);
+  const y=f.cy+f.y*f.scale+(f.vanY-f.cy)*(1-f.scale)+(glass?.dy||0);
+  const data=burst.mesh(t,[m[1],m[4],m[7]],Math.max(.12,(f.floor-y)/scale));
   for(let i=0;i<data.length;i+=21){
     pen.beginPath();
     for(let j=i;j<i+21;j+=7){
@@ -1168,6 +1167,7 @@ function toss(vx,vy,distance){
   const w=stage.clientWidth,speed=Math.hypot(vx,vy);
   if(flight?.burst||!draw||!w||reduced.matches||distance<Math.max(32,Math.min(100,.1*w))||
     speed<Math.min(2100,2.2*w))return;
+  arrival?.cancel();arrival=null;
   const unit=Math.min(w,innerHeight*1.2),h=stage.clientHeight;
   const floor=shade.offsetTop,cy=stage.offsetTop;
   const ppm=Math.max(.09*h,floor-cy-.27*h)/.90;
@@ -1191,6 +1191,7 @@ function leaveStreet(){
   paintedPose=null;
 }
 function resetFlight(keepTail=false){
+  arrival?.cancel();arrival=null;
   window.guitarStreet?.overlay?.(false);
   if(flight?.world)leaveStreet();
   if(flight){if(keepTail!==true)pluck.cancelHits();pluck.position(null)}
@@ -1369,15 +1370,17 @@ function animateThrow(now,goal){
       spin.stop();orbit=null;
     }
     f.burst.t=since;
-    if(since<restTime){
+    if(since<glassSpawnTime){
       f.phase='shatter';
-      if(!f.world)lensBurst(f,f.sample.pose,goal);
+      if(!f.world)lensBurst(f,f.sample.pose);
       return f.sample.pose||goal;
     }
-    if(!f.world||since>=restTime+riseTime){
-      orbit=null;resetFlight(true);return goal;
+    // Discard the broken flight completely. Show an intact glass guitar at
+    // the normal hover position with no inherited motion, scale or rotation.
+    orbit=null;resetFlight(true);
+    if(!reduced.matches&&stage.animate){
+      arrival=stage.animate([{opacity:0},{opacity:1}],{duration:220,easing:'ease-out'});
     }
-    f.phase='return';f.rise=since-restTime;
     return goal;
   }
   const i=Math.max(0,Math.min(f.path.length-1,Math.round(age*ticks)-1));
@@ -1663,14 +1666,7 @@ function frame(now){
       resetFlight();currentPose=goal;
     }
     if(flight?.burst){
-      const join=smooth((flight.burst.t-1.39)/.19);
-      stage.style.opacity=String(join);shade.style.visibility='hidden';
-      if(join>0){
-        currentPose=goal;
-        draw(goal);
-        canvas.style.filter='';
-        stage.style.transform='translate(-50%,-50%)';
-      }
+      stage.style.opacity='0';shade.style.visibility='hidden';
       requestAnimationFrame(frame);return;
     }
     // Keep the last WebGL frame during subpixel idle motion. The CSS

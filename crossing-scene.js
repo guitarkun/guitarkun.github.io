@@ -718,8 +718,8 @@ async function shibuya(canvas,files){
   g.drawArrays(g.TRIANGLES,0,vertexCount);
   if(packet){
    prepareProjection(packet,m,canvas.clientWidth,canvas.clientHeight);
-   if(!burst||burst.t>1.44)player.model(camera.pose,null,packet.clip);
    if(burst)drawFragments(packet,burst);
+   else player.model(camera.pose,null,packet.clip);
   }
   g.bindVertexArray(null);g.disable(g.DEPTH_TEST);g.bindFramebuffer(g.FRAMEBUFFER,null);
   g.useProgram(post);g.uniform2f(screen,width,height);g.drawArrays(g.TRIANGLES,0,3);
@@ -846,6 +846,14 @@ if(!studio){
    const sample=held&&s.last?s.last.sample:f.sample;
    const t=f.phase==='return'?smooth01(f.rise/riseTime):0;
    const c=tracking(scene.env,s,sample,x,y,t,goal);
+   if(f.phase==='shatter'){
+    // Release only the camera. The contact point stays fixed in the street.
+    const base=view(x,y,c.ar),release=smooth01((f.burst.t-.30)/.98);
+    c.eye=mix3(c.eye,base.eye,release);
+    c.a+=(base.a-c.a)*release;
+    c.b+=(base.b-c.b)*release;
+    c.t+=(base.t-c.t)*release;
+   }
    if(held){
     if(s.last)Object.assign(c,s.last.camera);
     c.pose=goal;
