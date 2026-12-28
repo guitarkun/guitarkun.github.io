@@ -3,26 +3,34 @@
 'use strict';
 // The v02 model is authored in the XY front plane after its root rotation.
 // Apply that fixed rotation and the camera-facing motion together in the vertex shader.
-// Pad the wear atlas to unfold the rounded v02 rim in millimetres. Levels
-// survive a visit to the wardrobe; the texture is rebuilt only on demand.
+// Independent 512px masks for the front and back of the v02 body.
+// The outline is only used to find the inward direction of a grazing scrape.
 const relic=(()=>{
   const rim=[[-496,38],[-488,95],[-468,137],[-435,162],[-386,166],[-337,155],[-296,140],[-250,122],[-204,121],[-162,133],[-120,146],[-78,149],[-42,137],[-27,117],[-69,98],[-103,64],[-166,-40],[-168,-75],[-118,-95],[-88,-112],[-106,-137],[-156,-139],[-200,-125],[-235,-119],[-276,-130],[-321,-150],[-365,-164],[-410,-166],[-455,-151],[-482,-114],[-494,-70],[-498,-14]];
-  // Wider forearm rub on the upper bout, thin chips on the horns and waist.
-  const spread=[.25,.99,1.86,1.40,.64,.18,.14,.73,.37,.13,.21,.55,.84,.53,.15,.23,
-                .31,.19,.18,.67,.83,.45,.12,.15,.32,.86,1.18,.65,.17,.21,.68,.22];
-  const levels=new Uint8Array(rim.length);
-  let pixels=null,version=0,count=0;
-  function chip(i,stage){
-    if(!pixels)pixels=new Uint8Array(512*512);
-    const [x,y]=rim[i],A=rim[(i+rim.length-1)%rim.length],B=rim[(i+1)%rim.length];
-    const dir=Math.atan2(B[1]-A[1],B[0]-A[0]),c=Math.cos(dir),s=Math.sin(dir);
-    let seed=(i+1)*73291;
+
+  const marks=[];
+  let pixels=null,version=0;
+  function nearest(x,y){
+    let d=Infinity,edge;
+    for(let i=0;i<rim.length;i++){
+      const [a,b]=rim[i],[u,v]=rim[(i+1)%rim.length],dx=u-a,dy=v-b;
+      const t=Math.max(0,Math.min(1,((x-a)*dx+(y-b)*dy)/(dx*dx+dy*dy)));
+      const X=a+t*dx,Y=b+t*dy,r=Math.hypot(x-X,y-Y);
+      if(r<d){d=r;edge={X,Y,dir:Math.atan2(dy,dx)}}
+    }
+    return edge;
+  }
+  // Each patch stores its own seed. Replaying a saved look must not reroll it.
+  function chip([x,y,back,dir,seed],stage){
+    if(!pixels)pixels=new Uint8Array(512*1024);
     const random=()=>((seed=Math.imul(seed,1664525)+1013904223>>>0)/4294967296);
+    const c=Math.cos(dir),s=Math.sin(dir);
     const size=Math.sqrt(stage/100);
-    const zone=spread[i];
-    const w=5+(30+random()*16)*size*Math.pow(zone,.69);
-    const h=3+(18+random()*13)*size*zone;
-    const cx=494+.92*(x+s*h*.29),cy=256+.92*(y-c*h*.29);
+    const bout=x< -300&&y>62;
+    const zone=(bout ? 1.55 : x> -163 ? .7 : 1)*(.68+.58*random());
+    const w=3+(23+random()*20)*size*Math.sqrt(zone);
+    const h=2+(10+random()*13)*size*zone;
+    const cx=494+.92*x,cy=256+.92*y;
     // A torn paint edge, primer, small satellite chips and fine drag marks.
     function dab(u,v,a,b,angle,power){
       const X=cx+.92*(c*u+s*v),Y=cy+.92*(s*u-c*v),R=Math.ceil(Math.max(a,b)*1.38);
@@ -37,7 +45,7 @@ const relic=(()=>{
           hash=Math.imul(hash^(hash>>>16),0x45d9f3b);
           const breakup=soft*(.24*Math.sin(k*.4+j*.19+phase)+.20*Math.sin(k*.24-j*.64)+.23*Math.sin(m*6+n*4+phase)+.76*hash/4294967296);
           const ink=Math.min(1,Math.max(0,(1-d+breakup)*2.8));
-          const at=j*512+k;
+          const at=back*262144+j*512+k;
           pixels[at]=Math.max(pixels[at],Math.round(ink*power));
         }
       }
@@ -51,6 +59,13 @@ const relic=(()=>{
       const a=random()*6.28,r=.48+random()*.78;
       dab(Math.cos(a)*w*r,Math.sin(a)*h*r,w*(.028+random()*.16),h*(.044+random()*.164),dir+random()-.5,230);
     }
+    // A few shallow slips taper off further onto the lacquer.
+    if(x< -218 && stage>=14 && random()<.58){
+      const along=(random()-.5)*w,across=h*(1+random())+4;
+      const tilt=dir+.45+random()*.91;
+      dab(along,across,w*.42,1+random()*1.6,tilt,216);
+      dab(along+3,across+2,w*.28,.82,tilt-.08,169);
+    }
     const rake=dir+(random()-.5)*.76;
     for(let j=0;j<(stage>30 && zone>.44?2:0);j++)dab((random()-.5)*w,h*(.57+random()*.62),w*(.32+random()*.5),.35+random()*.68,rake+random()*.15,132+random()*68);
   }
@@ -58,30 +73,48 @@ const relic=(()=>{
   function grow(i,from,to){
     for(const n of [1,14,31,54,77,100])if(from<n&&n<=to)chip(i,n);
   }
+
   function strike(hit){
-    if(count>=rim.length*100)return;
     const f=Math.min(1,Math.max(.1,hit.force));
-    let idx=-1,best=Infinity;
-    const target=hit.local,body=target&&target[0]<-.075;
-    for(let i=0;i<rim.length;i++){
-      if(levels[i]>=100)continue;
-      const [x,y]=rim[i];
-      const dist=body?Math.hypot(x-1000*target[0],y-1000*target[1]):0;
-      const score=dist+levels[i]*(body?1.05:4)+Math.random()*(body?28:98);
-      if(score<best){idx=i;best=score}
+    const [x,y,z]=hit.local?hit.local.map(v=>v*1000):[-395,118,0];
+    // A tuner or neck hit should not leave a mark on a random body edge.
+    if(x> -18 || (x> -143&&Math.abs(y)<55))return;
+    const back=(z<0 || (z===0&&Math.random()<.5))?1:0;
+    const {X,Y,dir}=nearest(x,y),c=Math.cos(dir),s=Math.sin(dir);
+    const inset=(x-X)*s-(y-Y)*c;
+    // The collision proxy is rounded. Keep planar contacts inside the face.
+    // Glancing blows scrape in from the contact, with some small rim nicks.
+    const flat=inset>24;
+    const along=(Math.random()-.5)*(flat?12:35);
+    const depth=flat?inset:Math.max(inset,Math.random()<(Math.abs(z)<7 ? .58 : .18)?1:11+Math.random()*(x< -285?38:16));
+    const px=Math.round((flat?x:X+s*depth)+c*along);
+    const py=Math.round((flat?y:Y-c*depth)+s*along);
+    const angle=flat?(Math.random()-.5)*1.5:dir+(Math.random()-.5)*1.4;
+    let best=Infinity,mark;
+    for(const a of marks){
+      if(a[2]!==back||a[5]===100)continue;
+      const d=Math.hypot(a[0]-px,a[1]-py);
+      if(d<best){best=d;mark=a}
     }
-    if(idx<0)return;
-    const delta=Math.min(100-levels[idx],Math.round(3+f*22));
-    grow(idx,levels[idx],levels[idx]+delta);levels[idx]+=delta;count+=delta;version++;
+    if(best>19&&marks.length<144){
+      mark=[px,py,back,angle,Math.floor(Math.random()*4294967296),0];
+      marks.push(mark);
+    }else if(!mark||best>60)return;
+    const before=mark[5];
+    mark[5]=Math.min(100,before+Math.round(3+f*22));
+    grow(mark,before,mark[5]);version++;
   }
   function restore(saved){
-    pixels=null;levels.fill(0);count=0;version++;
-    if(!Array.isArray(saved)||saved.length!==rim.length)return;
-    saved.forEach((n,i)=>{
-      if(Number.isInteger(n)&&n>0&&n<=100){levels[i]=n;count+=n;grow(i,0,n)}
-    });
+    pixels=null;marks.length=0;version++;
+    if(!Array.isArray(saved))return;
+    for(const a of saved.slice(0,144)){
+      if(!Array.isArray(a)||a.length!==6||!a.every(Number.isFinite))continue;
+      const [x,y,b,dir,seed,n]=a;
+      if(x< -540||x>0||Math.abs(y)>220||(b!==0&&b!==1)||n<1||n>100)continue;
+      marks.push(a.slice());grow(a,0,n);
+    }
   }
-  return {strike,restore,save:()=>count?Array.from(levels):undefined,
+  return {strike,restore,save:()=>marks.length?marks.map(a=>a.slice()):undefined,
           get pixels(){return pixels},get version(){return version}};
 })();
 
@@ -221,7 +254,11 @@ void main(){
                +tangent*shoulder*(z*.17+1.35*fracture);
     }
     vec2 uvWear=(sampleMM*.92+vec2(494.,256.))/512.;
-    float chip=texture2D(scars,uvWear).r;
+    // Equal derivatives on both sides keep mip levels stable at the midline.
+    uvWear.y*=.5;
+    float front=texture2D(scars,uvWear).r;
+    float back=texture2D(scars,uvWear+vec2(0.,.5)).r;
+    float chip=mix(back,front,smoothstep(-4.,4.,z));
     if(chip>.01){
       float cut=mm.y+.041*mm.x+.53*z+1.5*sin(.026*mm.x+.06*mm.y+.037*z);
       float vein=sin(.55*cut+1.5*sin(.14*cut)+.018*mm.x);
@@ -417,7 +454,7 @@ async function openModel(canvas,source,street=null) {
     const pixels=relic.pixels,n=pixels?512:1;
     gl.activeTexture(gl.TEXTURE0+unit);
     gl.bindTexture(gl.TEXTURE_2D,damageMap);
-    gl.texImage2D(gl.TEXTURE_2D,0,street?gl.R8:format,n,n,0,format,gl.UNSIGNED_BYTE,pixels||new Uint8Array(1));
+    gl.texImage2D(gl.TEXTURE_2D,0,street?gl.R8:format,n,pixels?1024:1,0,format,gl.UNSIGNED_BYTE,pixels||new Uint8Array(1));
     gl.texParameteri(gl.TEXTURE_2D,gl.TEXTURE_MIN_FILTER,pixels?gl.LINEAR_MIPMAP_LINEAR:gl.LINEAR);
     if(pixels)gl.generateMipmap(gl.TEXTURE_2D);
     gl.uniform1f(uniforms.worn,pixels?1:0);
