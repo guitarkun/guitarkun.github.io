@@ -1,0 +1,1275 @@
+// scene.js
+'use strict';
+const canvas=document.querySelector('canvas'),still=document.querySelector('#still');
+const stage=document.querySelector('#stage'),shade=document.querySelector('#shade');
+const play=document.querySelector('#play'),sound=document.querySelector('#sound');
+const reduced=matchMedia('(prefers-reduced-motion: reduce)'),tall=matchMedia('(max-aspect-ratio:4/5)');
+let draw=null,tx=0,ty=0,x=0,y=0,time=0,prev=0,hit=-10;
+const pick=document.querySelector('#pick'),cut=document.querySelector('#cut'),single=document.querySelector('#single');
+const instruments=new Map([[cut,'cut'],[pick,'strum'],[single,'single']]);
+
+function streetResponse(ctx){
+  const sr=ctx.sampleRate,ir=ctx.createBuffer(2,Math.ceil(sr*1.12),sr);
+  let seed=52;
+  const decay=Math.exp(-6.9/sr),damping=1-Math.exp(-2*Math.PI*2600/sr);
+  for(let ch=0;ch<2;ch++){
+    const data=ir.getChannelData(ch);
+    let env=1,noise=0,energy=0;
+    for(let i=Math.round(.038*sr);i<data.length;i++){
+      seed=(Math.imul(seed,1664525)+1013904223)>>>0;
+      noise+=damping*(seed/2147483648-1-noise);
+      data[i]=noise*env*Math.min(1,(i/sr-.038)/.035);
+      energy+=env*env/3;
+      env*=decay;
+    }
+    const gain=.96/Math.sqrt(energy);
+    for(let i=0;i<data.length;i++)data[i]*=gain;
+    const arrivals=ch?[.024,.031,.047,.068]:[.019,.036,.052,.061];
+    arrivals.forEach((t,i)=>data[Math.round(t*sr)]+=[.34,-.23,.2,.14][i]);
+  }
+  return ir;
+}
+
+// Direct sound and reflections share the same depth for notes and knocks.
+// Keep the return outside the moving gain so the tail fades in place.
+function attachStreet(ctx,input,output){
+  const air=ctx.createBiquadFilter(),direct=ctx.createGain(),send=ctx.createGain();
+  air.type='highshelf';air.frequency.value=1800;air.gain.value=0;
+  direct.gain.value=1;send.gain.value=0;
+  const sourcePan=ctx.createStereoPanner(),roomPan=ctx.createStereoPanner();
+  input.connect(air).connect(direct).connect(sourcePan).connect(output);
+  let room;
+  function openRoom(){
+    if(room||!ctx.createConvolver)return;
+    const low=ctx.createBiquadFilter(),high=ctx.createBiquadFilter();
+    low.type='lowpass';low.frequency.value=4600;low.Q.value=-3;
+    high.type='highpass';high.frequency.value=115;high.Q.value=-3;
+    room=ctx.createConvolver();
+    room.normalize=false;
+    room.buffer=streetResponse(ctx);
+    input.connect(send).connect(roomPan).connect(high).connect(low).connect(room).connect(output);
+  }
+  function position(scale,side,t){
+    const far=1-scale;
+    // Lift distant sounds equally on both paths to preserve the room balance.
+    const lift=1+1.5*far*far;
+    direct.gain.setTargetAtTime(lift*scale**.85,t,.018);
+    air.gain.setTargetAtTime(-13*far,t,.018);
+    send.gain.setTargetAtTime(lift*.485*far**1.3*scale**.20,t,.018);
+    // The direct sound follows the projected image. Aim the reverb input
+    // more gently, leaving reflections already in flight where they started.
+    const pan=.8*Math.max(-1,Math.min(1,side));
+    sourcePan.pan.setTargetAtTime(pan,t,.012);
+    roomPan.pan.setTargetAtTime(pan*.35,t,.012);
+  }
+  // Follow the throw on the audio clock even when the screen skips frames.
+  return (f,advance=0)=>{
+    if(f)openRoom();
+    const now=ctx.currentTime;
+    for(const p of [direct.gain,air.gain,send.gain,sourcePan.pan,roomPan.pan])p.cancelScheduledValues(now);
+    if(!f)return position(1,0,now);
+    // Use the same projection as the renderer. A centered vertical throw
+    // stays centered, including the small portrait framing offset.
+    const side=s=>s.pan??s.x*s.scale/f.vanX;
+    if(f.phase==='held')return position(f.scale,side(f),now);
+    const start=now+(f.started-performance.now()-advance)*.001;
+    const endpoint=f.fragile&&f.hits[0];
+    const path=endpoint?f.path.slice(0,Math.max(1,Math.round(endpoint.age*ticks))):f.path,last=path[path.length-1];
+    const back=start+path.length/ticks+restTime;
+    const index=Math.max(0,Math.round((now-start)*ticks)-1);
+    const first=path[index]||f;
+    position(first.scale,side(first),now);
+    for(let i=index+2;i<path.length;i+=2)position(path[i].scale,side(path[i]),start+path[i].age);
+    if(index<path.length)position(last.scale,side(last),start+path.length/ticks);
+    if(endpoint||(f.world&&!f.world.done))return;
+    const steps=Math.ceil(riseTime*ticks/3);
+    for(let i=1;i<=steps;i++){
+      const t=back+riseTime*i/steps;
+      const p=smooth(i/steps);
+      if(t>now)position(last.scale+(1-last.scale)*p,side(last)*(1-p),t);
+    }
+  };
+}
+
+// Adapted from Fret Atlas, Strat neck + middle. EGFxSet © 2022 Hegel Pedroza,
+// Gerardo Meza and Iran R. Roman. https://doi.org/10.5281/zenodo.7044411
+// CC BY 4.0 https://creativecommons.org/licenses/by/4.0/
+// Trimmed, level matched and tuned FLACs. Neighbouring frets are transposed at playback.
+const pluck=(()=>{
+  let ctx,master,active=true,live=false,generation=0,pendingTap;
+  const voices=new Map();
+  // Show actual completed jobs, not an animation timed to a guessed load speed.
+  const indicator=document.querySelector('#audio-load'),meter=indicator.querySelector('progress');
+  const work=new Set();
+  let jobs=0;
+  function progress(){
+    indicator.hidden=!active||work.size===0;
+    meter.max=jobs+1;
+    meter.value=jobs+1-work.size;
+  }
+  function track(task){
+    if(work.has(task))return task;
+    if(!work.size)jobs=0;
+    jobs++;work.add(task);progress();
+    const done=()=>{work.delete(task);progress()};
+    task.then(done,done);
+    return task;
+  }
+  function preloadAudio(){
+    let offline;
+    try{if(window.OfflineAudioContext)offline=new window.OfflineAudioContext(2,1,48000)}catch{}
+    if(offline){
+      track(prepareBank(offline)).catch(()=>{note.textContent='演奏ボタンで読み込みを再試行'});
+      track(prepareBand(offline));
+    }else{
+      track(pack()).catch(()=>{note.textContent='演奏ボタンで読み込みを再試行'});
+      track(preloadBand());
+      note.textContent='ピックを押してスタート';
+    }
+  }
+  window.addEventListener('load',()=>{if(active)preloadImpact()},{once:true});
+  // 8 bars at 120 BPM (16 s), with the backbeat on 2 and 4. Chords advance even through rests.
+  // Four sounding strings per voicing, ordered from low to high.
+  // x8688x, 6x654x, 3x333x, x3232x, x6878x, x7868x
+  const fm9=[53,56,63,67],abBb=[46,56,60,63],gm7=[43,53,58,62];
+  const c7b9=[48,52,58,61],ebMaj7=[51,58,62,67],eDim7=[52,58,61,67];
+  const bars=[fm9,abBb,gm7,c7b9,fm9,abBb,ebMaj7,eDim7];
+  const beat=60/120,bar=4*beat,period=bar*bars.length;
+  const note=document.querySelector('#ab-note');
+  const withBand=document.querySelector('#band-on'),solo=document.querySelector('#band-off');
+  const variants=[...new Set(bars)];
+  let bandOn=true,raw,ready,abMap;
+  function display(){
+    if(!abMap)return;
+    note.textContent=!active?'右上でサウンドをオンにしてください':
+      bandOn&&session?.failed?'伴奏を読み込めませんでした。次の演奏で再試行':
+      '直接再生　⁄　'+(session?'演奏中も切り替えられます':'ピックを押してスタート');
+  }
+  function pack(){
+    return raw??=fetch('ab-hits.bin?v=1',{priority:'high'}).then(res=>{
+      if(!res.ok)throw Error('Audio pack unavailable');
+      return res.arrayBuffer();
+    }).catch(err=>{raw=null;throw err});
+  }
+  function prepareBank(context=ctx){
+    return ready??=loadFiles(context).catch(err=>{
+      ready=null;raw=null;note.textContent='演奏ボタンで読み込みを再試行';throw err;
+    });
+  }
+  async function loadFiles(context){
+      const bytes=await pack(),v=new DataView(bytes),queue=[],next=new Map();
+
+      for(let p=0;p<bytes.byteLength;){
+        const len=v.getUint8(p++);
+        const key=new TextDecoder().decode(new Uint8Array(bytes,p,len));p+=len;
+        const gain=v.getFloat32(p,true),size=v.getUint32(p+4,true);p+=8;
+        if(!size||!Number.isFinite(gain)||p+size>bytes.byteLength)throw Error('Invalid sample');
+        queue.push({key,gain,data:bytes.slice(p,p+size)});p+=size;
+      }
+      async function decode(){
+        while(queue.length){
+          const clip=queue.shift();
+          const buffer=await context.decodeAudioData(clip.data);
+          if(!buffer.length)throw Error('Empty sample');
+          next.set(clip.key,{buffer,gain:clip.gain});
+        }
+      }
+      await Promise.all([decode(),decode(),decode()]);
+      variants.forEach((chord,n)=>{
+        for(const k of ['up','down','fast','cut','back'])if(!next.has(n+':'+k))throw Error('No strum');
+        chord.forEach((pitch,i)=>{if(!next.has('p'+pitch+':'+(3-i)))throw Error('No note')});
+      });
+      abMap=next;raw=null;display();
+  }
+  function playFile(key,cut){
+    const sample=abMap.get(key);
+    const source=ctx.createBufferSource(),gate=ctx.createGain();
+    source.buffer=sample.buffer;
+    const gain=sample.gain*.63*soundOutput.master;
+    gate.gain.value=gain*(cut?10**(5/20):1);
+    source.connect(gate).connect(ctx.destination);
+    source.start();
+    const at=ctx.currentTime;
+    if(cut)gate.gain.setTargetAtTime(gain,at+.085,.005);
+    for(const v of voices.values())damp(v,at,.005);
+    const voice={source,gate};
+    voices.set('hit',voice);
+    source.onended=()=>{
+      if(voices.get('hit')===voice)voices.delete('hit');
+      source.disconnect();gate.disconnect();
+    };
+    hit=time;
+  }
+  function chooseBand(value){
+    bandOn=value;
+    withBand.setAttribute('aria-pressed',String(value));
+    solo.setAttribute('aria-pressed',String(!value));
+    if(session){
+      if(!value)stopTrack(session);
+      else if(active&&live)groove(ctx.currentTime);
+    }
+    display();
+  }
+  withBand.onclick=()=>chooseBand(true);
+  solo.onclick=()=>chooseBand(false);
+  let bandData,decodedBand,bandBus,session,lastStroke=-Infinity,up=false;
+  function preloadBand(){
+    return bandData??=fetch('city-8.mp3?v=chop1',{priority:'auto'}).then(r=>{
+      if(!r.ok)throw Error('Backing unavailable');
+      return r.arrayBuffer();
+    }).catch(()=>{bandData=null;return null});
+  }
+  function prepareBand(context=ctx){
+    return decodedBand??=preloadBand().then(bytes=>{
+      if(!bytes)throw Error('Backing unavailable');
+      return context.decodeAudioData(bytes);
+    }).catch(err=>{
+      bandData=decodedBand=null;
+      console.warn('伴奏を読み込めませんでした',err);
+      return null;
+    });
+  }
+  function groove(at){
+    if(!session){session={start:at};display()}
+    const take=session;
+    if(!bandOn)return take.start;
+    if(!take.loading&&!take.source){
+      take.loading=true;
+      prepareBand().then(buffer=>{
+        take.loading=false;
+        if(session!==take||!bandOn)return;
+        take.failed=!buffer;display();
+        if(!buffer)return;
+        const track=ctx.createBufferSource(),level=ctx.createGain();
+        // Some MP3 decoders retain encoder delay and the trailing frame.
+        const pad=buffer.duration>period+.02?1105/48000:0;
+        const length=Math.min(period,buffer.duration-pad);
+        const when=Math.max(take.start,ctx.currentTime);
+        track.buffer=buffer;track.loop=true;
+        track.loopStart=pad;track.loopEnd=pad+length;
+        track.playbackRate.value=length/period;
+        track.connect(level).connect(bandBus);
+        level.gain.setValueAtTime(0,when);
+        level.gain.linearRampToValueAtTime(1,when+.006);
+        track.onended=()=>{track.disconnect();level.disconnect()};
+        // Loading the backing never blocks a strum. Join at the correct beat.
+        track.start(when,pad+((when-take.start)%period)*length/period);
+        take.source=track;take.level=level;
+      });
+    }
+    return take.start;
+  }
+  function stopTrack(take){
+    if(!take.source)return;
+    const t=ctx.currentTime;
+    take.level.gain.cancelScheduledValues(t);
+    take.level.gain.setTargetAtTime(0,t,.004);
+    take.source.stop(t+.024);
+    take.source=take.level=null;
+  }
+  function stopBand(){
+    if(session)stopTrack(session);
+    session=null;lastStroke=-Infinity;up=false;
+    display();
+  }
+  const pickingOrder=[1,2,3,2,1,0];
+  function perform(at,action){
+    const start=groove(at);
+    const dt=at-lastStroke;
+    lastStroke=at;
+    // Use the same 100 ms anticipation for all three articulations.
+    const lead=.100;
+    const measure=Math.max(0,Math.floor((at-start+lead)/bar+1e-7));
+    const chord=bars[measure%bars.length];
+    const muted=action==='cut';
+    if(action==='single'){
+      if(session.noteBar!==measure){
+        session.noteBar=measure;
+        session.noteIndex=0;
+      }
+      const i=pickingOrder[session.noteIndex++%pickingOrder.length];
+      playFile('p'+chord[i]+':'+(3-i),false);
+      up=false;
+      session.lastSingle=true;
+      hit=time;
+      return;
+    }
+    up=!session.lastSingle&&dt<.34&&!up;
+    session.lastSingle=false;
+    const kind=muted?(up?'back':'cut'):up?'up':dt<.18?'fast':'down';
+    playFile(variants.indexOf(chord)+':'+kind,muted);
+  }
+  function connect(){
+    ctx=new (window.AudioContext||window.webkitAudioContext)({latencyHint:'interactive'});
+    const limiter=soundOutput.guard(ctx,touchScreen.matches);
+    master=ctx.createGain();master.gain.value=0;
+    streetBus=ctx.createGain();
+    followDepth=attachStreet(ctx,streetBus,limiter);
+    bandBus=ctx.createGain();bandBus.gain.value=.98;bandBus.connect(limiter);
+    limiter.connect(master).connect(ctx.destination);
+  }
+  function damp(v,t,fade=.005){
+    const p=v.gate.gain;
+    if(p.cancelAndHoldAtTime)p.cancelAndHoldAtTime(t);
+    else{const value=p.value;p.cancelScheduledValues(t);p.setValueAtTime(value,t)}
+    p.linearRampToValueAtTime(0,t+fade);
+    v.source.stop(t+fade+.001);
+  }
+  function status(on){
+    active=on;progress();display();
+    if(!on){
+      stopBand();live=false;
+      for(const src of impacts)src.stop();
+      impacts.clear();
+    }
+    sound.setAttribute('aria-pressed',String(on));
+    const label=document.documentElement.lang==='en'
+      ? (on?'Turn sound off':'Turn sound on')
+      : (on?'サウンドをオフにする':'サウンドをオンにする');
+    sound.setAttribute('aria-label',label);
+
+  }
+  // Default ON is an armed state. Unlock on user input without playing
+  // a startup chord or queuing hover sounds behind the autoplay policy.
+  async function enable(token){
+    if(!ctx)connect();
+    const resumed=ctx.resume();
+    track(prepareBand());
+    prepareImpact();
+    if(active)master.gain.setTargetAtTime(soundOutput.master,ctx.currentTime,.005);
+    await Promise.all([resumed,track(prepareBank())]);
+    if(token!==generation||!active)return false;
+    live=true;
+    return true;
+  }
+  function fail(token,err){
+    if(token!==generation)return;
+    status(false);
+    note.textContent='右上のスピーカーで再試行してください';
+    console.warn('ストラト音源を再生できませんでした',err);
+  }
+  async function startSound(){
+    const token=++generation;
+    if(active){
+      status(false);
+      if(master)master.gain.setTargetAtTime(0,ctx.currentTime,.006);
+      for(const v of voices.values())damp(v,ctx.currentTime);
+      voices.clear();
+      return;
+    }
+    try{
+      status(true);
+      if(!await enable(token))return;
+      if(flight)followDepth(flight);
+      groove(ctx.currentTime);
+    }catch(err){fail(token,err)}
+  }
+  sound.addEventListener('click',()=>startSound());
+  // Start decoding on contact. Touch browsers can still require the
+  // release/click event for resume(), so don't wait on a pointerdown unlock.
+  play.addEventListener('pointerdown',e=>{
+    if(!active||!e.isPrimary||e.button!==0||live)return;
+    try{
+      if(!ctx)connect();
+      prepareImpact();
+      track(prepareBand());
+      track(prepareBank()); // enable() retries on release
+    }catch(err){fail(generation,err)}
+  });
+  window.addEventListener('pointerup',e=>{
+    if(!active||(live&&ctx.state==='running')||e.target?.closest?.('#sound'))return;
+    const token=generation;
+    enable(token).catch(err=>fail(token,err));
+  });
+  function leave(){
+    generation++;
+    stopBand();
+    if(ctx){
+      master.gain.setTargetAtTime(0,ctx.currentTime,.006);
+      for(const v of voices.values())damp(v,ctx.currentTime);
+      voices.clear();live=false;
+    }
+  }
+  document.addEventListener('visibilitychange',()=>{if(document.hidden)leave()});
+  window.addEventListener('pagehide',leave);
+  const trigger=async(action)=>{
+    if(!active||document.hidden||pendingTap===generation)return;
+    const token=generation;
+    pendingTap=token;
+    try{
+      if(!live||ctx.state!=='running'){
+        if(!await enable(token))return;
+      }
+      if(token!==generation||!active)return;
+      perform(ctx.currentTime,action);
+    }catch(err){fail(token,err)}
+    finally{if(pendingTap===token)pendingTap=undefined}
+  };
+  // Only impacts use the spatial bus. The guitar is routed directly.
+  let streetBus,followDepth;
+  const knock={url:'impact.mp3'},shatter={url:'glass-break.mp3'};
+  const impacts=new Set();
+  function preloadImpact(sound=homeColor==='glass'?shatter:knock){
+    return sound.data??=fetch(sound.url,{priority:'low'}).then(response=>{
+      if(!response.ok)throw Error('Impact unavailable');
+      return response.arrayBuffer();
+    }).catch(()=>{sound.data=null;return null});
+  }
+  function prepareImpact(sound=homeColor==='glass'?shatter:knock){
+    if(sound.buffer)return;
+    return sound.decoding??=preloadImpact(sound).then(data=>data&&ctx.decodeAudioData(data.slice(0)))
+      .then(buffer=>{sound.buffer=buffer})
+      .catch(()=>{sound.data=null})
+      .finally(()=>{sound.decoding=null});
+  }
+  trigger.prepareGlass=()=>{
+    if(active){if(ctx)prepareImpact(shatter);else preloadImpact(shatter)}
+  };
+  trigger.arm=()=>{
+    if(active&&(!live||ctx.state!=='running')){
+      const token=generation;
+      enable(token).catch(err=>fail(token,err));
+    }
+  };
+  let batch=0;
+  trigger.position=f=>followDepth?.(f);
+  trigger.cancelHits=()=>{
+    batch++;
+    for(const src of impacts)src.stop();
+    impacts.clear();
+  };
+  trigger.scheduleHits=async (f,from=0)=>{
+    if(!active)return;
+    const id=batch,token=generation,queued=f.hits.slice(from,f.fragile?1:undefined);
+    const fx=f.fragile?shatter:knock;
+    try{
+      if(!ctx)connect();
+      const decoded=prepareImpact(fx);
+      await ctx.resume();
+      if(id!==batch||token!==generation||!active)return;
+      const initial=ctx.currentTime,now=performance.now();
+      const stamp=ctx.getOutputTimestamp?.();
+      const measured=stamp?.performanceTime?stamp.performanceTime+1000*(initial-stamp.contextTime)-now:0;
+      const latency=measured>0&&measured<250?measured:1000*((ctx.outputLatency||0)+(ctx.baseLatency||0));
+      // Offset output buffering while leaving one display refresh for paint.
+      const advance=Math.max(0,latency-8);
+      followDepth(f,advance);
+      await decoded;
+      if(id!==batch||token!==generation||!active||!fx.buffer)return;
+      for(const {force,age} of queued){
+        const due=f.started+age*1000;
+        if(due<performance.now()-(f.fragile?125:35))continue;
+        const src=ctx.createBufferSource(),volume=ctx.createGain();
+        src.buffer=fx.buffer;
+        volume.gain.value=soundOutput.impact*(f.fragile?1.4:force);
+        src.connect(volume).connect(streetBus);
+        impacts.add(src);
+        src.onended=()=>{impacts.delete(src);src.disconnect();volume.disconnect()};
+        const when=initial+Math.max(0,due-now-advance)*.001;
+        src.start(when,f.fragile?0:.004);
+        const panel=document.querySelector('#impact-check');
+        if(panel?.tagName){
+          const log=[age*1000,now-f.started+1000*(when-initial),latency,now+1000*(when-initial)+latency-due].map(Math.round);
+          panel.textContent=(panel.textContent+' '+log.join('/')+' ms\n').split('\n').slice(-8).join('\n');
+        }
+      }
+    }catch(err){console.warn('Impact playback unavailable',err)}
+  };
+  trigger.rotate=trigger.update=()=>{};
+  trigger.isMuted=()=>!active;
+  trigger.restoreMute=muted=>{if(muted===active)status(!muted)};
+
+  preloadAudio();
+  return trigger;
+})();
+
+const touchScreen=matchMedia('(pointer: coarse)');
+let mobile=touchScreen.matches;
+let pointer=null,holdUntil=0,nextLook=.9,lookX=0,lookY=0;
+let reference=null,tilt=null,screenAngle=null;
+const clamp=v=>Math.max(-1,Math.min(1,v));
+function recenter(){
+  reference=tilt=null;
+  pointer=null;holdUntil=0;
+  nextLook=time+.9;lookX=lookY=tx=ty=0;
+}
+function orientation(event){
+  if(document.hidden||!Number.isFinite(event.beta)||!Number.isFinite(event.gamma))return;
+  const angle=window.screen?.orientation?.angle??window.orientation??0;
+  if(angle!==screenAngle){reference=null;screenAngle=angle}
+  const rad=Math.PI/180;
+  const b=event.beta*rad,g=event.gamma*rad;
+  const a=Number.isFinite(event.alpha)?event.alpha*rad:0;
+  // Compare the current screen normal to the phone's axes at rest.
+  const ca=Math.cos(a),sa=Math.sin(a),cb=Math.cos(b),sb=Math.sin(b),cg=Math.cos(g),sg=Math.sin(g);
+  const normal=[ca*sg+sa*sb*cg,sa*sg-ca*sb*cg,cb*cg];
+  if(!reference)reference={
+    right:[ca*cg-sa*sb*sg,sa*cg+ca*sb*sg,-cb*sg],
+    up:[-sa*cb,ca*cb,sb]
+  };
+  const project=v=>v[0]*normal[0]+v[1]*normal[1]+v[2]*normal[2];
+  const dx=project(reference.right),dy=project(reference.up);
+  const c=Math.cos(angle*rad),s=Math.sin(angle*rad);
+  const axis=v=>Math.sign(v)*Math.min(1,Math.max(0,Math.abs(v)-.016)/.36);
+  tilt=[axis(c*dx-s*dy),axis(s*dx+c*dy)];
+}
+async function watchTilt(){
+  if(!mobile||!window.isSecureContext||!window.DeviceOrientationEvent||!navigator.permissions?.query)return;
+  try{
+    // Only read the current settings. Never request access or show permission UI.
+    const states=await Promise.all(['accelerometer','gyroscope'].map(name=>navigator.permissions.query({name})));
+    function update(){
+      window.removeEventListener('deviceorientation',orientation);
+      reference=tilt=null;
+      if(states.every(p=>p.state==='granted'))window.addEventListener('deviceorientation',orientation,{passive:true});
+    }
+    states.forEach(p=>p.addEventListener('change',update));
+    update();
+  }catch{ /* No reliable permission status. Stay in touch and idle mode. */ }
+}
+// Keep the existing gaze and bob underneath the manual rotation. Once a flick
+// settles, the home mascot can face visitors again, even if it stopped backwards.
+let homeColor,homeWood,homeFinish,streetSource;
+let paintedPose=null,paintedWidth=0;
+homeColor='#f8fafd';homeWood='maple';relic.restore(undefined,homeColor);
+// A brisk flick launches the home mascot. A slow drag, short turn or
+// release after braking still only rotates it. All velocities are px/s.
+// Motion is integrated on the near plane with depth in camera-distance
+// units. Project both the model and its contact shadow toward the crossing.
+const gravity=9.80665,restTime=1.6,riseTime=3;
+const glassSpawnTime=1.30;
+let arrival=null;
+// Keep the fitted neck as one rigid part. As the lower end lands, the
+// other end tips down under gravity. All coordinates are in model space.
+function fallingNeck(t,up,floor){
+  const [x,y,z]=up,r=Math.hypot(y,z);
+  const half=.333,pivot=[.166,0,.021];
+  const height=floor+pivot[0]*x+pivot[2]*z;
+  const clearance=.034+.013*Math.abs(y);
+  const room=Math.max(0,height-clearance);
+  const fall=.5*gravity*t*t-.32*t;
+  const end=Math.asin(Math.max(-1,Math.min(1,x)));
+  const limit=Math.asin(Math.min(1,Math.max(0,room-fall)/half));
+  // Blend in the floor constraint over the first frames so even a
+  // tip-first impact starts exactly at the attached pose.
+  const angle=(Math.max(-limit,Math.min(limit,end+.65*t))-end)*smooth(t/.075);
+  const h=-Math.sin(angle*.5);
+  const turn=poseMatrix([0,r>1e-6?h*z/r:h,r>1e-6?-h*y/r:0,Math.cos(angle*.5)]);
+  const land=(.32+Math.sqrt(.32*.32+2*gravity*room))/gravity;
+  const after=Math.max(0,t-land);
+  const bounce=Math.max(0,after*(.15*(gravity*land-.32)-.5*gravity*after));
+  const drop=Math.min(room,fall)-bounce;
+  const shift=pivot.map((v,i)=>v-turn[i]*pivot[0]-turn[6+i]*pivot[2]-up[i]*drop);
+  return {turn,shift,drop,alpha:1-smooth((t-.80)/.30)};
+}
+// Only the glass body produces shards.
+// Positions are metres. World gravity is resolved along the local up vector.
+function glassBurst(hit){
+  const pieces=[],rand=Math.random,contact=hit.local||[-.315,0,.02];
+  const hull=relic.outline;
+  function inside(x,y){
+    let yes=false;
+    for(let i=0,j=hull.length-1;i<hull.length;j=i++){
+      const [a,b]=hull[j],[c,d]=hull[i];
+      if((b>y)!==(d>y)&&x<a+(c-a)*(y-b)/(d-b))yes=!yes;
+    }
+    return yes;
+  }
+  function piece(x,y,z,r){
+    const angle=rand()*6.283,spin=(rand()-.5)*36;
+    const dx=x-contact[0],dy=y-contact[1],len=Math.hypot(dx,dy)||1;
+    const v=.7+.35*hit.force+rand()*.55;
+    const speed=[v*(.62*dx/len+(rand()-.5)*2.3),v*(.62*dy/len+(rand()-.5)*2.4),v*(rand()-.5)*2.6];
+    const a=r*(.68+.7*rand()),b=r*(.28+.6*rand());
+    const vertices=[[a,0,0],[-a*.72,b,0],[-a*.43,-b*.81,0],[-a*.2,0,r*.6]];
+    pieces.push({p:[x,y,z],speed,angle,spin,vertices,glow:rand(),delay:rand()*.13});
+  }
+  for(let i=0;i<290;i++){
+    let x,y;
+    do{x=-497+rand()*472;y=-165+rand()*330}while(!inside(x,y));
+    piece(x*.001,y*.001,(rand()-.5)*.039,.008+.042*rand()**1.6);
+  }
+  const data=new Float32Array(pieces.length*4*3*7);
+  function mesh(t,up,floor){
+    let k=0;
+    for(const {p,speed,angle,spin,vertices,glow,delay} of pieces){
+      const dot=v=>up[0]*v[0]+up[1]*v[1]+up[2]*v[2];
+      const h=Math.max(0,dot(p)+floor-.017);
+      const u=dot(speed),v=Math.max(.38,u+1.3);
+      const land=(v+Math.sqrt(v*v+2*gravity*h))/gravity;
+      const air=Math.min(land,t),after=t-air;
+      const kick=(gravity*land-v)*.31;
+      const bounce=Math.max(0,after*(kick-.5*gravity*after));
+      const dz=air*(v-.5*gravity*air)+bounce;
+      const travel=air+.083*(1-Math.exp(-after*8));
+      const pos=p.map((x,i)=>x+(speed[i]-u*up[i])*travel+up[i]*dz);
+      const rot=spin*travel,co=Math.cos(rot),si=Math.sin(rot);
+      const a=angle+.7*rot,c=Math.cos(a),s=Math.sin(a);
+      const verts=vertices.map(([x,y,z])=>{
+        const b=y*co-z*si;
+        return [pos[0]+x*c-b*s,pos[1]+x*s+b*c,pos[2]+y*si+z*co]
+      });
+      // Facets alternate between transmitted sky and a sharp specular flash.
+      const opacity=1-smooth((t-.59-delay)/.39);
+      for(let face=0;face<4;face++){
+        const light=.5+.5*Math.cos(2*a+rot*.48+face*2.31);
+        const flash=light**6;
+        const r=.25+.44*light+.5*flash+.17*glow;
+        const g=.56+.34*light+.26*flash;
+        const b=.83+.17*light;
+        const alpha=(.37+.39*glow+.23*flash)*opacity;
+        for(let j=0;j<3;j++){
+          const V=verts[(face+j)%4];
+          data[k++]=V[0];data[k++]=V[1];data[k++]=V[2];
+          data[k++]=r;data[k++]=g;data[k++]=b;data[k++]=alpha;
+        }
+      }
+    }
+    return data;
+  }
+  return {mesh,neck:fallingNeck,t:0};
+}
+// The close-up lens throw and the poster fallback have no street depth buffer.
+// Project the same spinning facets with the overlay camera.
+function lensBurst(f,pose){
+  const burst=f.burst,t=burst.t;
+  if(!burst.sheet){
+    const sheet=burst.sheet=document.createElement('canvas');
+    sheet.style.cssText='position:fixed;inset:0;width:100%;height:100%;z-index:1;pointer-events:none';
+    const ratio=Math.min(devicePixelRatio||1,1.6,Math.sqrt(2000000/(innerWidth*innerHeight)));
+    sheet.width=Math.ceil(innerWidth*ratio);sheet.height=Math.ceil(innerHeight*ratio);
+    stage.parentNode.insertBefore(sheet,stage);
+    burst.pen=sheet.getContext('2d');
+    burst.pen?.scale(ratio,ratio);
+  }
+  const pen=burst.pen;
+  // Keep the impact projection fixed. Only gravity moves the remaining pieces.
+  const m=poseMatrix(pose),glass=f.glass;
+  const scale=.88*f.w*draw.project(pose)*(glass?.sx??f.scale);
+  const x=f.cx+f.x*f.scale+(f.vanX-f.cx)*(1-f.scale)+(glass?.dx||0);
+  const y=f.cy+f.y*f.scale+(f.vanY-f.cy)*(1-f.scale)+(glass?.dy||0);
+  const up=[m[1],m[4],m[7]],floor=Math.max(.12,(f.floor-y)/scale);
+  const neck=burst.neck(t,up,glass?3:floor);
+  // Move the overlay itself down so gravity cannot clip the neck at the
+  // small model canvas boundary. Keep rotation about its own centre.
+  neck.shift=neck.shift.map((v,i)=>v+up[i]*neck.drop);
+  const slide=glass ? .55*t*scale : 0;
+  burst.overlay={x:x-f.cx-slide,y:y-f.cy+neck.drop*scale,zoom:glass?.sx??f.scale,neck};
+  if(!pen)return;
+  pen.clearRect(0,0,innerWidth,innerHeight);
+  const data=burst.mesh(t,up,floor);
+  for(let i=0;i<data.length;i+=21){
+    pen.beginPath();
+    for(let j=i;j<i+21;j+=7){
+      const a=data[j],b=data[j+1],c=data[j+2];
+      const k=scale/Math.max(.51,1-.43*(m[2]*a+m[5]*b+m[8]*c));
+      const X=x+k*(m[0]*a+m[3]*b+m[6]*c),Y=y-k*(m[1]*a+m[4]*b+m[7]*c+.052);
+      if(j===i)pen.moveTo(X,Y);else pen.lineTo(X,Y);
+    }
+    pen.fillStyle='rgba('+Math.round(data[i+3]*255)+','+Math.round(data[i+4]*255)+','+Math.round(data[i+5]*255)+','+data[i+6].toFixed(2)+')';
+    pen.fill();
+  }
+}
+
+let flight=null;
+function toss(vx,vy,distance){
+  const w=stage.clientWidth,speed=Math.hypot(vx,vy);
+  if(flight?.burst||!draw||!w||reduced.matches||distance<Math.max(32,Math.min(100,.1*w))||
+    speed<Math.min(2100,2.2*w))return;
+  arrival?.cancel();arrival=null;
+  const unit=Math.min(w,innerHeight*1.2),h=stage.clientHeight;
+  const floor=shade.offsetTop,cy=stage.offsetTop;
+  const ppm=Math.max(.09*h,floor-cy-.27*h)/.90;
+  const power=Math.min(1,speed/(3.8*unit));
+  const up=Math.max(0,-vy/speed);
+  const gain=Math.min(1.05,3.1*unit/speed);
+  const prior=flight?.world?.last?.camera;
+  const z=flight?.z||0;
+  if(flight?.world)leaveStreet();
+  flight={x:flight?.x||0,y:flight?.y||0,z,scale:1/(1+z),
+    vx:vx*gain,vy:vy<0?-up*(4.7+power*3.6)*ppm:Math.min(6*ppm,vy*gain),
+    vz:(.28+power*.83+up*(.62+power*.89))*Math.max(0,1-z/5),
+    age:0,lastHit:-1,unit,w,h,cx:stage.offsetLeft,cy,floor,ppm,
+    vanX:innerWidth*.5,vanY:floor-innerHeight*(tall.matches?.115:.087),
+    bounds:{},phase:'air',landed:0};
+  plan(flight,orbit?.pose||currentPose,vx,vy,prior);
+}
+function leaveStreet(){
+  window.guitarStreet?.end();
+  stage.style.opacity='';shade.style.visibility='';
+  paintedPose=null;
+}
+function resetFlight(keepTail=false){
+  arrival?.cancel();arrival=null;
+  window.guitarStreet?.overlay?.(false);
+  if(flight?.world)leaveStreet();
+  if(flight){if(keepTail!==true)pluck.cancelHits();pluck.position(null)}
+  if(flight?.burst){
+    flight.burst.sheet?.remove();
+    stage.style.opacity='';shade.style.visibility='';
+    paintedPose=null;
+  }
+  if(flight?.screen||flight?.burst)play.style.pointerEvents='';
+  flight=null;
+}
+window.addEventListener('pagehide',resetFlight);
+window.addEventListener('resize',resetFlight);
+window.addEventListener('blur',resetFlight);
+document.addEventListener('visibilitychange',resetFlight);
+play.addEventListener('pointerdown',e=>{
+  if(flight&&!flight.burst&&e.isPrimary&&e.button===0){
+    if(flight.screen){
+      if(flight.phase!=='recover'||flight.fade<.86)return;
+      flight.screen=false;
+      delete flight.fade;
+    }
+    pluck.cancelHits();
+    flight.vx=flight.vy=flight.vz=0;
+    orbit={pose:currentPose,until:time+1.65};
+    flight.phase='held';
+    pluck.position(flight);
+    flight.landed=0;
+  }
+});
+function smooth(t){
+  t=Math.max(0,Math.min(1,t));
+  return t*t*(3-2*t);
+}
+// Express the contact pose in the local road frame. Project onto the
+// nearer of the two flat faces without imposing a new compass heading.
+function landingMotion(s,q,angularSpeed){
+  const incline=.105+.19*s.scale;
+  const carry=.085*angularSpeed;
+  const coast=spinPose.turn(q,s.ax*carry,s.ay*carry);
+  const [x,y,z,w]=spinPose.turn(coast,0,-incline);
+  const face=y*z-x*w>=0?1:-1;
+  const heading=2*Math.atan2(y+face*z,w-face*x);
+  // Tangential motion at the body-heavy end turns the neck as it slides.
+  const slip=clamp(s.vx/s.unit)*.26+Math.cos(heading)*s.vz*.14;
+  const duration=.27+.14*Math.abs(y*z-x*w)*2+.055*Math.abs(slip);
+  return t=>{
+    const travel=carry*(1-Math.exp(-t/.085));
+    const moving=spinPose.turn(q,s.ax*travel,s.ay*travel);
+    const yaw=heading+slip*(1-(1-Math.min(1,t/.74))**3);
+    const flat=spinPose.face(0,face*Math.PI/2-incline,face*yaw);
+    const tip=smooth(t/duration);
+    const rock=.095*face*tip*Math.sin(21*t)*Math.exp(-4.6*t)*(1-smooth(t/.85));
+    return spinPose.turn(spinPose.settle(moving,flat,tip),0,rock);
+  };
+}
+// Sample a single short trajectory for both animation and audio. The
+// Web Audio clock can then play a hit even if Chrome skips a paint.
+const ticks=120;
+// A fast downward flick brings the face up to the glass. Keep the lens
+// magnification separate from the street bus's 0..1 distance scale.
+function planScreen(f,pose,power){
+  const impact=Math.round(ticks*(.34-.115*power+.045*f.z));
+  const width=innerWidth,height=innerHeight;
+  const roll=-.055+.08*f.ax,close=spinPose.face(0,0,roll);
+  const zoom=Math.min(3.55,width*2.95/f.w,height*2.42/f.w);
+  const startScale=f.scale,side=f.ax*.12*width;
+  const arc=2*Math.acos(Math.min(1,Math.abs(pose.reduce((n,v,i)=>n+v*close[i],0))));
+  f.screen=true;
+  play.style.pointerEvents='none';
+  f.hits.push({age:impact/ticks,force:1});
+  for(let i=1;i<=impact+Math.ceil(1.25*ticks);i++){
+    const t=Math.min(1,i/impact),after=Math.max(0,(i-impact)/ticks);
+    const turn=smooth(t),press=Math.exp(-after*19)*Math.sin(after*51);
+    const slip=Math.max(0,(after-.36)/.89),fall=slip**3;
+    const tilt=.052*smooth(slip*3)+.19*fall;
+    const q=after?spinPose.face(0,0,roll-tilt):spinPose.settle(pose,close,turn);
+    // Constant incoming depth velocity, then a short elastic compression.
+    const size=1/((1-t)/startScale+t/zoom);
+    const sx=size*(1+.105*press),sy=size*(1-.135*press);
+    const scale=Math.min(1,size);
+    const x=(f.x*startScale*(1-turn)+side*turn)/scale;
+    const y=(f.y*startScale*(1-turn)+(height*.46-f.cy)*turn+
+      height*(.039*smooth(slip*3)+.014*smooth((slip-.36)*9)+fall*(.62+.32*zoom*f.w/height)))/scale;
+    // Project the midpoint of the v02 eyes, not the center of the long neck.
+    const m=poseMatrix(q),k=.88*f.w*draw.project(q)/(1-.43*(-.315*m[2]-.007*m[5]+.027*m[8]));
+    const px=k*(-.315*m[0]-.007*m[3]+.027*m[6]);
+    const py=-k*(-.315*m[1]-.007*m[4]+.027*m[7]+.052);
+    const glass={sx,sy,dx:turn*(width/2-f.cx-px*sx),dy:-turn*py*sy,fade:1-turn};
+    f.path.push({age:i/ticks,phase:'screen',pose:q,angle:arc*turn+tilt,
+      x,y,z:1/scale-1,scale,glass});
+  }
+}
+function plan(f,pose,dx,dy,prior=null){
+  spin.stop();
+  window.guitarStreet?.overlay?.(false);
+  pluck.cancelHits();
+  f.fragile=homeColor==='glass';
+  f.started=performance.now();
+  f.path=[];f.hits=[];f.arc=0;f.rise=0;f.nextChip=0;
+  const speed=Math.hypot(dx,dy)||1;
+  f.ax=dx/speed;f.ay=dy/speed;
+  if(dy>0&&Math.abs(dx)<dy*.5){
+    window.guitarStreet?.overlay?.(true);
+    planScreen(f,pose,Math.min(1,speed/(3.8*f.unit)));
+    pluck.scheduleHits(f);
+    return;
+  }
+  if(window.guitarStreet?.begin(f,pose,dx,dy,prior)){
+    f.started=performance.now();
+    extendFlight(f);
+    return;
+  }
+  window.guitarStreet?.overlay?.(true);
+  // Retain the poster-mode throw if WebGL2 or street data is unavailable.
+  f.world=null;
+  const rate=Math.min(22,2*Math.PI*speed/f.w);
+  const s={...f,bounds:{},age:0,phase:'air',lastHit:-1,landed:0};
+  let angle=0,q=pose;
+  for(let i=1;i<=ticks*5;i++){
+    s.age=i/ticks;
+    if(!s.landed){
+      angle=rate*(1-Math.exp(-3.5*s.age))/3.5;
+      q=spinPose.turn(pose,f.ax*angle,f.ay*angle);
+    }else{
+      q=s.landing(s.age-s.landed);
+    }
+    draw.project(q,s.bounds);
+    physics(s,1/ticks);
+    if(s.landed&&!s.landing)s.landing=landingMotion(s,q,rate*Math.exp(-3.5*s.age));
+    const {x,y,z,vx,vy,vz,scale,landed,age,phase,lastHit}=s;
+    f.path.push({x,y,z,vx,vy,vz,scale,landed,age,phase,lastHit,angle,pose:q});
+    if(s.phase==='rest')break;
+  }
+  pluck.scheduleHits(f);
+}
+// Produce upcoming contact times in small batches instead of blocking input.
+function extendFlight(f){
+  const s=f.world;
+  let sent=0,followAt=0;
+  function pump(){
+    if(f!==flight||f.world!==s||f.burst||f.phase==='held')return;
+    const start=performance.now();
+    let more=true;
+    do{more=!s.motion.next().done}while(more&&performance.now()-start<4);
+    if(!more||f.fragile&&f.hits.length){
+      s.done=true;more=false;
+    }
+    if(f.path.length>=followAt||!more||f.hits.length>sent){
+      pluck.scheduleHits(f,sent);
+      sent=f.hits.length;followAt=f.path.length+24;
+    }
+    if(more)requestAnimationFrame(pump);
+
+  }
+  requestAnimationFrame(pump)
+}
+function animateThrow(now,goal){
+  const f=flight;
+  if(f.phase==='held'){
+    if(spin.held)return orbit?.pose||currentPose;
+    plan(f,orbit?.pose||currentPose,0,0,f.world?.last?.camera);
+    f.phase='air';
+  }
+  const age=Math.max(0,(now-f.started)*.001);
+  // Only the first actual contact breaks the glass, even on a skipped frame.
+  const contact=f.fragile&&f.hits[0];
+  const since=contact?age-contact.age:-1;
+  if(contact&&since>=0){
+    if(!f.burst){
+      const at=Math.max(0,Math.min(f.path.length-1,Math.round(contact.age*ticks)-1));
+      const impact=f.path[at];
+      Object.assign(f,impact);f.sample=impact;
+      f.burst=glassBurst(contact);
+      play.style.pointerEvents='none';
+      spin.stop();orbit=null;
+    }
+    f.burst.t=since;
+    if(since<glassSpawnTime){
+      f.phase='shatter';
+      if(!f.world)lensBurst(f,f.sample.pose);
+      return f.sample.pose||goal;
+    }
+    // Discard the broken flight completely. Show an intact glass guitar at
+    // the normal hover position with no inherited motion, scale or rotation.
+    orbit=null;resetFlight(true);
+    if(!reduced.matches&&stage.animate){
+      arrival=stage.animate([{opacity:0},{opacity:1}],{duration:220,easing:'ease-out'});
+    }
+    return goal;
+  }
+  const i=Math.max(0,Math.min(f.path.length-1,Math.round(age*ticks)-1));
+  const sample=f.path[i];
+  // Contacts are predicted ahead of playback. Commit only those reached
+  // on the visible timeline, independent of sound, even on a skipped frame.
+  while(f.nextChip<f.hits.length && f.hits[f.nextChip].age<=sample.age+1e-7){
+    if(f.fragile)break;
+    relic.strike(f.hits[f.nextChip++]);
+  }
+  Object.assign(f,sample);
+  if(f.world)f.sample=sample;
+  const arc=f.angle-f.arc;
+  if(arc)pluck.rotate(arc*f.ax,arc*f.ay);
+  f.arc=f.angle;
+  if(f.world){
+    const rise=age-f.path.length/ticks-restTime;
+    if(f.world.done&&rise>0){
+      if(rise>=riseTime){orbit=null;resetFlight();return goal}
+      f.phase='return';f.rise=rise;
+    }
+    return goal;
+  }
+  if(f.screen){
+    const back=age-f.path.length/ticks-.25;
+    if(back<=0)return sample.pose;
+    if(back>=1.1){orbit=null;resetFlight();return goal}
+    // The whole model is below the viewport when the lens pulls back.
+    const p=smooth(back/1.1);
+    f.glass=null;f.x=0;f.y=(innerHeight-f.cy+.32*f.w)*(1-p);
+    f.phase='recover';f.fade=p;
+    if(p>=.86)play.style.pointerEvents='';
+    return spinPose.settle(sample.pose,goal,p);
+  }
+  const rise=age-f.path.length/ticks-restTime;
+  if(rise<=0)return sample.pose;
+  if(rise>=riseTime){orbit=null;resetFlight();return goal}
+  f.phase='return';f.rise=rise;
+  const p=smooth(rise/riseTime);
+  f.scale=sample.scale+(1-sample.scale)*p;
+  f.z=1/f.scale-1;
+  f.x=sample.x*(1-p)*sample.scale/f.scale;
+  f.y=sample.y*(1-p);
+  return spinPose.settle(sample.pose,goal,p);
+}
+function physics(f,dt){
+  const b=f.bounds,hw=f.w/2,hh=f.h/2;
+  const bottom=f.floor-f.cy-b.bottom*hh;
+
+  let impact=0;
+  const n=Math.ceil(dt*180)||1,step=dt/n,g=gravity*f.ppm;
+  for(let i=0;i<n;i++){
+    f.x+=f.vx*step;f.z+=f.vz*step;f.scale=1/(1+f.z);
+    // The sides of the viewing frustum diverge with distance.
+    const left=2-f.cx-b.left*hw+(2-f.vanX)*f.z;
+    const right=innerWidth-2-f.cx-b.right*hw+(innerWidth-2-f.vanX)*f.z;
+    const top=2-f.cy-b.top*hh+(2-f.vanY)*f.z;
+    if(((f.x<left&&f.vx<0)||(f.x>right&&f.vx>0))){
+      impact=Math.max(impact,Math.abs(f.vx)/(2.7*f.unit));
+      f.vx*=-.53;
+    }
+    f.x=Math.max(left,Math.min(right,f.x));
+    if(f.phase==='roll'){
+      f.y=bottom;
+      f.vx=Math.sign(f.vx)*Math.max(0,Math.abs(f.vx)-step*1.75*f.unit);
+      f.vz=Math.max(0,f.vz-step*3.2);
+      continue;
+    }
+    f.y+=f.vy*step+.5*g*step*step;
+    f.vy+=g*step;
+    if(f.y<top){
+      f.y=top;
+      if(f.vy<0){
+        impact=Math.max(impact,-f.vy/(5*f.ppm));
+        f.vy*=-.46;
+      }
+    }
+    if(f.y>=bottom){
+      f.y=bottom;
+      if(f.vy<0)continue;
+      if(!f.landed){
+        f.landed=f.age;
+      }
+      impact=Math.max(impact,f.vy/(5*f.ppm));
+      f.vx*=.63;
+      f.vz*=.51;
+      f.vy*=-.29;
+      if(-f.vy<.47*f.ppm){
+        f.phase='roll';f.vy=0;
+      }
+    }
+  }
+  if(impact>.13&&f.age-f.lastHit>.09){
+    f.lastHit=f.age;
+    // Distance is applied once, by the same acoustic path as the guitar.
+    const strength=Math.min(1,impact);
+    f.hits.push({force:strength,age:f.age});
+  }
+  if(f.phase==='roll'&&!f.vx&&!f.vz&&f.age-f.landed>=.94){
+    f.phase='rest';f.wait=0;
+  }
+}
+let orbit=null,currentPose=spinPose.face();
+const spin=attachSpin(play,()=>stage.clientWidth,(dx,dy)=>{
+  if(!draw)return;
+  pluck.rotate(dx,dy);
+  orbit={pose:spinPose.turn(orbit?.pose||currentPose,dx,dy),until:time+1.65};
+},toss);
+// The same throw is available from the focused play button without a drag.
+play.addEventListener('keydown',e=>{
+  if(abPaused||flight?.burst||flight?.screen||e.repeat||e.altKey||e.ctrlKey||e.metaKey||e.shiftKey||spin.held||reduced.matches||!draw)return;
+  const dir={ArrowUp:[0,-1],ArrowDown:[0,1],ArrowLeft:[-1,0],ArrowRight:[1,0]}[e.key];
+  if(!dir)return;
+  e.preventDefault();
+  pluck.arm();
+  const [u,v]=dir,w=stage.clientWidth;
+  spin.stop();
+  orbit={pose:currentPose,until:time+1.65};
+  toss(u*4*w,v*4*w,w);
+});
+function follow(e){
+  if(spin.dragging)return;
+  if(!e.isPrimary||e.target?.closest?.('#tone-panel,#brand,#sound,#picks,#ab,#ab-stop'))return;
+  // Turn toward the front as the pointer approaches the dressing room.
+  if(e.target?.closest?.('.model-link')){center();if(orbit){spin.stop();orbit.until=0}return}
+  if(e.pointerType==='mouse'){
+    mobile=false;pointer=null;
+  }else{
+    if(e.type==='pointerdown'){pointer=e.pointerId;mobile=true}
+    if(pointer!==e.pointerId)return;
+  }
+  tx=clamp(2*e.clientX/innerWidth-1);
+  ty=clamp(1-2*e.clientY/innerHeight);
+}
+function release(e){
+  if(e.pointerId!==pointer)return;
+  pointer=null;
+  holdUntil=time+1.5;
+  nextLook=holdUntil;
+}
+function idle(){
+  if(!mobile||pointer!==null||time<holdUntil)return;
+  if(tilt){[tx,ty]=tilt;return}
+  if(reduced.matches){tx=ty=0;return}
+  if(time>=nextLook){
+    let a=Math.random()*2*Math.PI;
+    let dx=.76*Math.cos(a),dy=.64*Math.sin(a);
+    if(Math.hypot(dx-tx,dy-ty)<.48){dx=-dx;dy=-dy}
+    lookX=dx;lookY=dy;
+    nextLook=time+2.35+Math.random()*2.25;
+  }
+  tx=lookX;ty=lookY;
+}
+function center(){tx=ty=0}
+window.addEventListener('pointermove',follow,{passive:true});
+window.addEventListener('pointerdown',follow,{passive:true});
+window.addEventListener('pointerup',release);
+window.addEventListener('pointercancel',recenter);
+document.documentElement.addEventListener('pointerleave',()=>{if(!mobile)center()});
+window.addEventListener('blur',recenter);
+document.addEventListener('visibilitychange',recenter);
+window.screen?.orientation?.addEventListener?.('change',recenter);
+watchTilt();
+function stroke(button=pick){if(orbit)orbit.until=0;hit=time;pluck(instruments.get(button))}
+// A press on the model may turn into a drag, so only confirm that one on click.
+// Use the pose at contact, before the guitar has turned toward the pointer.
+let struck=false;
+play.addEventListener('pointerdown',e=>{
+  if(!e.isPrimary||e.button!==0)return;
+  if(flight?.world?.last){
+    const packet=flight.world.last;
+    struck=draw.hitWorld(packet.clip,e.clientX/innerWidth,e.clientY/innerHeight);
+  }else if(draw?.hit){
+    struck=draw.hit(e.clientX,e.clientY);
+  }else if(!still.hidden&&still.naturalWidth){
+    const box=still.getBoundingClientRect();
+    const px=(e.clientX-box.left)*still.naturalWidth/box.width;
+    const py=(e.clientY-box.top)*still.naturalHeight/box.height;
+    const mask=document.createElement('canvas');
+    mask.width=mask.height=1;
+    const pen=mask.getContext('2d');
+    pen.drawImage(still,px,py,1,1,0,0,1,1);
+    struck=pen.getImageData(0,0,1,1).data[3]>12;
+  }else struck=!!draw;
+});
+play.addEventListener('click',e=>{if(!e.detail||struck)stroke();struck=false});
+// A short touch can begin and end between two frames. Show its down state
+// for at least one paint, without delaying the sound or the next strike.
+for(const button of instruments.keys()){
+  const fingers=new Set();
+  let flash=0;
+  function lift(e){
+    if(fingers.delete(e.pointerId)&&!fingers.size&&!flash)button.classList.remove('contact');
+  }
+  function clear(){
+    fingers.clear();
+    cancelAnimationFrame(flash);flash=0;
+    button.classList.remove('contact');
+  }
+  button.addEventListener('pointerdown',e=>{
+    if(e.button!==0)return;
+    stroke(button);
+    fingers.add(e.pointerId);
+    button.classList.add('contact');
+    if(!flash)flash=requestAnimationFrame(()=>{
+      flash=requestAnimationFrame(()=>{
+        flash=0;
+        if(!fingers.size)button.classList.remove('contact');
+      });
+    });
+  },{passive:true});
+  // Track release even when the finger slides beyond the round hit area.
+  window.addEventListener('pointerup',lift,{passive:true});
+  window.addEventListener('pointercancel',lift,{passive:true});
+  button.addEventListener('lostpointercapture',lift);
+  window.addEventListener('blur',clear);
+  document.addEventListener('visibilitychange',clear);
+  // Enter/Space and assistive clicks have no preceding pointer strike.
+  button.addEventListener('click',e=>{if(e.detail===0)stroke(button)});
+}
+function strokeKey(e){
+  if(e.code==='KeyC')return cut;
+  if(e.code==='KeyV')return pick;
+  if(e.code==='KeyF')return single;
+  if(e.key==='c'||e.key==='C')return cut;
+  if(e.key==='v'||e.key==='V')return pick;
+  if(e.key==='f'||e.key==='F')return single;
+}
+window.addEventListener('keyup',e=>strokeKey(e)?.classList?.remove('pressed'));
+window.addEventListener('blur',()=>{
+  for(const button of instruments.keys())button.classList?.remove('pressed');
+});
+window.addEventListener('keydown',e=>{
+  if(e.defaultPrevented||e.repeat||e.isComposing||e.ctrlKey||e.metaKey||e.altKey)return;
+  const button=strokeKey(e);
+  if(!button||e.target?.isContentEditable||e.target?.closest?.('input,textarea,select,[role="textbox"]'))return;
+  e.preventDefault();
+  button.classList?.add('pressed');
+  stroke(button);
+});
+document.querySelectorAll('nav a').forEach((link,i)=>{
+  link.addEventListener('focus',()=>{if(link.matches(':focus-visible')){tx=(i-1.5)*.47;ty=-.84}});
+  link.addEventListener('blur',center);
+});
+let abPaused=false;
+const freezeButton=document.querySelector('#ab-stop');
+freezeButton.onclick=()=>{
+  if(!abPaused&&flight)resetFlight();
+  abPaused=!abPaused;
+  document.documentElement.classList.toggle('paused',abPaused);
+  freezeButton.setAttribute('aria-pressed',String(abPaused));
+  freezeButton.querySelector('span').textContent=abPaused?'3Dを動かす':'3Dを止める';
+  if(!abPaused){prev=performance.now();if(!abFrame)abFrame=requestAnimationFrame(frame)}
+};
+let abFrame=0;
+// Avoid panning the street in the still comparison, leaving the controls active.
+for(const type of ['pointermove','pointerdown']){
+  window.addEventListener(type,e=>{
+    if(abPaused&&!e.target.closest('a,button,input,select,textarea,#picks,#ab'))e.stopImmediatePropagation();
+  },{capture:true,passive:true});
+}
+function frame(now){
+  abFrame=0;
+  if(abPaused && still.hidden && !flight)return;
+  const elapsed=Math.max(0,(now-prev)*.001);
+  if(flight&&(!draw||reduced.matches))resetFlight();
+  const dt=Math.min(.06,elapsed);prev=now;time+=dt;
+  pluck.update();
+  idle();
+  const speed=mobile?(pointer!==null||time<holdUntil?12:tilt?7:3.15):8.4;
+  const smoothing=1-Math.exp(-dt*speed);
+  x+=(tx-x)*smoothing;y+=(ty-y)*smoothing;
+  const calm=reduced.matches;
+  const age=time-hit;
+  const jump=age<.26?Math.sin(Math.PI*age/.26)*Math.exp(-age*5):0;
+  const wave=calm?0:Math.sin(time*1.48);
+  const yaw=.13+x*(calm?.16:.54);
+  const pitch=-.11+y*(calm?.1:.38);
+  // Keep the neck close to ten degrees on screen even when the perspective changes.
+  const incline=10*Math.PI/180+.009*wave+.025*y+.012*x+(calm?0:(tall.matches?.04:.1)*jump);
+  const roll=Math.atan((Math.tan(incline)*Math.cos(yaw)+Math.sin(yaw)*Math.sin(pitch))/Math.cos(pitch));
+  const hover=!flight?1:flight.phase==='return'?smooth(flight.rise/riseTime):(flight.fade||0);
+  const lift=calm?0:hover*(wave*.012+jump*.055);
+  if(draw){
+    const goal=spinPose.face(yaw,pitch,roll);
+    if(!flight&&orbit&&!spin.held&&!spin.moving&&time>=orbit.until){
+      orbit.pose=spinPose.settle(orbit.pose,goal,calm?1:1-Math.exp(-dt*5));
+      if(orbit.pose===goal)orbit=null;
+    }
+    currentPose=flight?animateThrow(now,goal):(orbit?.pose||goal);
+    if(flight?.world){
+      const f=flight,held=f.phase==='held';
+      const packet=window.guitarStreet.update(f,held?currentPose:goal,held,draw.project);
+      if(packet){
+        const [sx,sy,scale]=packet.rect;
+        currentPose=packet.camera.pose;
+        stage.style.opacity='0';
+        shade.style.visibility='hidden';
+        stage.style.transform='translate(-50%,-50%) translate('+(sx-f.cx)+'px,'+(sy-f.cy)+'px) scale('+scale+')';
+        abFrame=requestAnimationFrame(frame);return
+      }
+      resetFlight();currentPose=goal;
+    }
+    if(flight?.burst){
+      const a=flight.burst.overlay;
+      if(a?.neck.alpha>.001){
+        draw(currentPose,null,null,a.neck);
+        stage.style.transform='translate(-50%,-50%) translate('+a.x+'px,'+a.y+'px) scale('+a.zoom+')';
+        stage.style.opacity='1';
+      }else stage.style.opacity='0';
+      shade.style.visibility='hidden';
+      abFrame=requestAnimationFrame(frame);return;
+    }
+    // Keep the last WebGL frame during subpixel idle motion. The CSS
+    // float and shadow still advance on every frame. Compare against the
+    // last drawn pose so small movements accumulate rather than disappear.
+    const width=canvas.width;
+    const reuse=mobile&&paintedPose&&width===paintedWidth&&!flight&&!orbit&&
+      !spin.held&&currentPose.every((v,i)=>Math.abs(v-paintedPose[i])*width<.25);
+    if(!reuse){
+      draw(currentPose,flight?.bounds);
+      paintedPose=currentPose;paintedWidth=width;
+    }
+    if(!still.hidden){
+      still.hidden=true;
+      performance.mark?.('guitarkun-first-3d-frame');
+    }
+  }else {
+    still.hidden=false;
+    still.style.transform='rotateY('+x*26+'deg) rotateX('+(-y*18)+'deg) rotate('+(.195-incline)+'rad)';
+  }
+  if(flight&&(flight.phase==='held'||flight.phase==='return')){
+    const f=flight,b=f.bounds,hw=f.w/2,hh=f.h/2;
+    f.x=Math.max(2-f.cx-b.left*hw+(2-f.vanX)*f.z,Math.min(innerWidth-2-f.cx-b.right*hw+(innerWidth-2-f.vanX)*f.z,f.x));
+    f.y=Math.max(2-f.cy-b.top*hh+(2-f.vanY)*f.z,Math.min(f.floor-f.cy-b.bottom*hh,f.y));
+  }
+  const f=flight,scale=f?.scale??1,far=1-scale;
+  const fx=f?f.x*scale+(f.vanX-f.cx)*far:0;
+  const fy=f?f.y*scale+(f.vanY-f.cy)*far:0;
+  const groundY=f?(f.vanY-f.floor)*far:0;
+  let shadowX=fx+innerWidth*.05*far,shadowY=groundY;
+  let footprint='';
+  if(f?.landed&&f.rise<.38){
+    // Match the contact shadow to the projected neck and body, including
+    // foreshortening when the headstock points into the crossing.
+    const blend=smooth((f.age-f.landed-.14)/.32)*(1-smooth(f.rise/.38));
+    const [a,b,c,d]=f.path[f.path.length-1].pose;
+    const ux=1-2*(b*b+c*c),uy=2*(a*b+d*c),uz=2*(a*c-d*b);
+    const slope=-(uy+.052*.43*uz);
+    const tilt=Math.atan(slope/(ux||1e-8))*blend;
+    const length=Math.hypot(ux,slope);
+    const offset=f.w*scale*(.25*(f.bounds.left+f.bounds.right)-.085*ux);
+    shadowX+=blend*(offset+.05*innerWidth*scale);
+    shadowY-=blend*f.h*scale*.16*(f.bounds.bottom-f.bounds.top);
+    footprint=' rotate('+tilt+'rad) scale('+(1+blend*(1.23*length-.93))+','+(1-.24*blend)+')';
+  }
+  const height=f?clamp((groundY-fy)/innerHeight):0;
+  const grounded=f?.phase==='rest'||f?.phase==='roll';
+  const glass=f?.glass;
+  stage.style.transform='translate(-50%,'+(-50-lift*160)+'%)'+
+    (glass?' translate('+(fx+glass.dx)+'px,'+(fy+glass.dy)+'px) scale('+glass.sx+','+glass.sy+')':
+     f?' translate('+fx+'px,'+fy+'px) scale('+scale+')':'');
+  canvas.style.filter=far>.08?'blur('+(1.6*far**2/scale).toFixed(2)+'px) saturate('+(1-.14*far)+')':'';
+  shade.style.transform='translate(-50%,-50%) translate('+shadowX+'px,'+shadowY+'px) scale('+
+    ((1-lift*1.62-Math.abs(x)*.08*hover)*scale*(1-height*.62))+')'+footprint;
+  const streetShadow=!f && window.guitarStreet?.hasFloor;
+  shade.style.opacity=streetShadow?'0':String((glass?.fade??f?.fade??1)*(grounded?1:Math.min(1,.9-lift*4-height)));
+  abFrame=requestAnimationFrame(frame);
+}
+async function startModel(){
+  try{
+    const source=await readGuitarkun();
+    homeFinish=makeFinish(source);
+    homeFinish.apply(homeColor,homeWood);
+    draw=await openModel(canvas,source);
+    streetSource=source;
+    window.guitarStreet?.bind(source);
+    paintedPose=null;
+  }catch(e){console.warn('静止画で表示します',e)}
+}
+canvas.addEventListener('webglcontextlost',e=>{e.preventDefault();draw=null});
+canvas.addEventListener('webglcontextrestored',startModel);
+startModel();abFrame=requestAnimationFrame(frame);
