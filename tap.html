@@ -1,0 +1,175 @@
+<!doctype html>
+<html lang="ja">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<meta name="robots" content="noindex,nofollow">
+<meta name="theme-color" content="#151937">
+<title>タップの反応チェック ⁄ ギターくん</title>
+<style>
+*{box-sizing:border-box}
+html{background:#151937;color:#fff;font:16px/1.55 system-ui,sans-serif}
+body{margin:auto;max-width:490px;padding: max(24px,env(safe-area-inset-top)) 5vw max(24px,env(safe-area-inset-bottom));padding-inline:clamp(16px,5vw,24px)}
+button,a{color:inherit;font:inherit;touch-action:manipulation}
+button{background:none;border:0;padding:0;cursor:pointer;-webkit-tap-highlight-color:transparent;user-select:none;-webkit-user-select:none}
+button:focus-visible,a:focus-visible{outline:3px solid #ffbb66;outline-offset:4px}
+header,footer,.brand{display:flex;align-items:center;justify-content:space-between}
+.brand{gap:9px;font-weight:760;letter-spacing:.12em;font-size:13px}
+.brand svg{width:34px;transform:rotate(-10deg)}
+header button,footer a{color:#c5cbf9;font-size:13px;text-decoration:underline;text-underline-offset:4px;padding:10px 0}
+h1{font-size:clamp(23px,6.6vw,30px);letter-spacing:.02em;margin:clamp(16px,4vh,44px) 0 6px}
+p{margin:0;color:#c4c9e5;font-size:14px}
+#stage{margin:clamp(20px,4vh,32px) 0;position:relative}
+#pads,dl{display:grid;grid-template-columns:1fr 1fr;gap:12px}
+.pad{background:#a5dcff;color:#161b39;border-radius:26px;height:clamp(164px,29svh,250px);display:flex;align-items:center;justify-content:center;flex-direction:column;touch-action:none;-webkit-touch-callout:none;gap:9px;font-size:18px;font-weight:bold}
+.pad+button{background:#ffc3db}
+.pad svg{width:60px;height:60px;fill:none;stroke:currentColor;stroke-width:4.5;stroke-linecap:round;stroke-linejoin:round}
+.pad small{font:600 14px system-ui;opacity:.78;font-variant-numeric:tabular-nums}
+.pad.hit{background:white;transform:scale(.97)}
+#prepare{position:absolute;inset:0;width:100%;border-radius:26px;background:#e5e8ff;color:#171b38;font-size:19px;font-weight:760}
+#prepare:disabled{color:#424969}
+#status{font-size:14px;color:#edefff;margin-bottom:15px;font-weight:600}
+dl{margin:0;padding:18px 0;border-block:1px solid #393f61}
+dt{font-size:13px;color:#c4c9e5}
+dd{font-size:32px;line-height:1.3;margin:3px 0 0;font-weight:690;font-variant-numeric:tabular-nums}
+dd small{font-size:15px;font-weight:500;margin-left:4px}
+#hint{margin-top:14px;font-size:12px;line-height:1.7}
+footer{margin-top:14px;color:#aeb5db;font-size:12px}
+@media(max-height:650px){body{padding-block:12px}h1{margin-top:7px}#stage{margin:15px 0}dl{padding-block:10px}footer{margin-top:4px}}
+</style>
+<header>
+<div class="brand"><svg viewBox="0 0 40 40" aria-hidden="true"><path fill="#fff" d="M4 7Q20 0 36 7C45 13 27 38 20 38S-5 13 4 7"/><path fill="none" stroke="#151937" stroke-width="3.4" stroke-linecap="round" d="M11 16q1 10 9 3q8 7 9-3"/></svg>GUITARKUN</div>
+<button id="clear">記録を消す</button>
+</header>
+<main>
+<h1>タップの反応チェック</h1>
+<p>左右を交互に、同じテンポで5回ずつ。<br>指が触れた瞬間と音のズレを比べてね。</p>
+<div id="stage">
+<div id="pads">
+<button class="pad" disabled><svg viewBox="0 0 64 64" aria-hidden="true"><path d="M5 33h12l8-24 11 46 9-31 5 9h9"/></svg>クリック<small>0 回</small></button>
+<button class="pad" disabled><svg viewBox="0 0 64 64" aria-hidden="true"><path d="M8 20h22M8 32h27M8 44h25M35 14q12-6 22 0c6 5-6 21-11 21S29 19 35 14M45 43v12m-6-6 6 6 6-6"/></svg>ストローク<small>0 回</small></button>
+</div>
+<button id="prepare">タップして音を準備</button>
+</div>
+<div id="status" role="status">本体スピーカーでお試しください</div>
+<dl>
+<div><dt>入力を受け取るまで</dt><dd><span id="input">—</span><small>ms</small></dd></div>
+<div><dt>出力までの推定時間</dt><dd><span id="output">—</span><small>ms</small></dd></div>
+</dl>
+<p id="hint">数字はタップ時のブラウザ内の各区間の中央値です。実際にスピーカーから音が出るまでの時間は測れません。取得できない値は「—」で表示します。</p>
+</main>
+<footer><span>端末内のみで計測</span><a href="ab.html">前の比較ページへ →</a></footer>
+<script>
+'use strict';
+const $=s=>document.querySelector(s);
+const pads=[...document.querySelectorAll('.pad')], prepare=$('#prepare');
+let ctx, buffers, last, loading=false, round=0, presses, input, output;
+const median=a=>{const x=[...a].sort((a,b)=>a-b),m=x.length>>1;return x.length%2?x[m]:(x[m-1]+x[m])/2};
+function show(){
+  $('#input').textContent=input.length?median(input).toFixed(1):'—';
+  $('#output').textContent=output.length?Math.round(median(output)):'—';
+  pads.forEach((b,i)=>b.querySelector('small').textContent=presses[i]+' 回');
+  if(!prepare.hidden)return;
+  const n=presses[0]+presses[1];
+  $('#status').textContent=n?(Math.min(...presses)>=5?'比較完了':'計測中')+'　入力 '+input.length+' 件 ／ 出力 '+output.length+' 件':'準備OK！　左右の音を比べてね';
+}
+function reset(){round++;presses=[0,0];input=[];output=[];show()}
+$('#clear').onclick=reset;
+reset();
+function tick(){
+  const sr=ctx.sampleRate,buf=ctx.createBuffer(1,Math.ceil(.036*sr),sr),d=buf.getChannelData(0);
+  for(let i=0;i<d.length;i++){
+    const t=i/sr,x=2*Math.PI*t;
+    d[i]=Math.exp(-205*t)*(.19*Math.sin(1250*x)+.12*Math.sin(2210*x));
+  }
+  return buf;
+}
+async function strum(){
+  const res=await fetch('ab-hits.bin?v=1');
+  if(!res.ok)throw Error('pack');
+  const a=await res.arrayBuffer(),view=new DataView(a),p=1+view.getUint8(0);
+  const name=new TextDecoder().decode(new Uint8Array(a,1,p-1));
+  const level=view.getFloat32(p,true),size=view.getUint32(p+4,true);
+  if(name!=='0:down'||!(level>0&&level<1)||!size||p+8+size>a.byteLength)throw Error('sample');
+  const buf=await ctx.decodeAudioData(a.slice(p+8,p+8+size));
+  for(let j=0;j<buf.numberOfChannels;j++){
+    const data=buf.getChannelData(j);
+    for(let k=0;k<data.length;k++)data[k]*=level*.63*.84;
+  }
+  return buf;
+}
+function enable(ready){
+  prepare.hidden=ready;
+  pads.forEach(b=>b.disabled=!ready);
+}
+function paused(){
+  if(!loading&&ctx&&ctx.state!=='running'){
+    enable(false);prepare.textContent='タップして再開';$('#status').textContent='音声が停止しています';
+  }
+}
+prepare.onclick=async()=>{
+  prepare.disabled=true;loading=true;prepare.textContent='音を準備中…';
+  try{
+    if(!ctx||ctx.state==='closed'){
+      ctx=new (window.AudioContext||window.webkitAudioContext)({latencyHint:'interactive'});
+      ctx.onstatechange=paused;
+    }
+    const run=ctx.resume();
+    const warm=ctx.createBufferSource();
+    warm.buffer=ctx.createBuffer(1,Math.ceil(.12*ctx.sampleRate),ctx.sampleRate);
+    warm.connect(ctx.destination);warm.start();
+    const [bank]=await Promise.all([buffers||Promise.all([tick(),strum()]),run,new Promise(r=>setTimeout(r,180))]);
+    buffers=bank;
+    if(ctx.state!=='running')throw Error('suspended');
+    enable(true);show();
+  }catch{
+    prepare.textContent='もう一度準備する';$('#status').textContent='音声を準備できませんでした';
+  }finally{prepare.disabled=false;loading=false}
+};
+function estimate(audioTime,requested,token){
+  if(typeof ctx.getOutputTimestamp!=='function')return;
+  const times=[];
+  let prev=-1;
+  for(const delay of [35,75,120,180]){
+    setTimeout(()=>{
+      if(token!==round||ctx.state!=='running'||document.hidden)return;
+      try{
+        const {contextTime:c,performanceTime:p}=ctx.getOutputTimestamp();
+        const age=performance.now()-p,ms=p-requested+(audioTime-c)*1000;
+        if(c>0&&c>prev&&p>0&&age>=-50&&age<500&&ms>=0&&ms<=500){
+          times.push(ms);prev=c;
+        }
+      }catch{}
+      if(delay===180&&times.length>=2){output.push(median(times));show()}
+    },delay);
+  }
+}
+function strike(e,i){
+  const received=performance.now();
+  if(!prepare.hidden||!buffers||ctx.state!=='running'){paused();return}
+  const src=ctx.createBufferSource(),gate=ctx.createGain();
+  src.buffer=buffers[i];
+  src.connect(gate).connect(ctx.destination);
+  const requested=performance.now(),at=ctx.currentTime;
+  src.start();
+  if(last){
+    last.gate.gain.setValueAtTime(1,at);
+    last.gate.gain.linearRampToValueAtTime(0,at+.005);
+    last.src.stop(at+.006);
+  }
+  last={src,gate};
+  src.onended=()=>{if(last?.src===src)last=null;src.disconnect();gate.disconnect()};
+  const b=pads[i];b.classList.add('hit');
+  clearTimeout(b.expire);b.expire=setTimeout(()=>b.classList.remove('hit'),72);
+  presses[i]++;
+  const ms=received-e.timeStamp;
+  if(e.type==='pointerdown'&&e.timeStamp>0&&ms>=0&&ms<2000)input.push(ms);
+  estimate(at,requested,round);
+  show();
+}
+pads.forEach((b,i)=>{
+  b.onpointerdown=e=>{if(e.button!==0)return;e.preventDefault();strike(e,i)};
+  b.onclick=e=>{if(e.detail===0)strike(e,i)};
+  b.oncontextmenu=e=>e.preventDefault();
+});
+</script>
+</html>
