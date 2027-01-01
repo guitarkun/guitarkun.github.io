@@ -37,7 +37,7 @@ function attachRotary(ctx,input,output,direct){
       try{
         // The home bundle carries this small processor so the first gesture
         // does not wait on a new network request.
-        const fallback='rotary.js?v=dual2';
+        const fallback='rotary.js?v=motion1';
         const url=typeof rotaryModule==='string'?URL.createObjectURL(new Blob([rotaryModule],{type:'text/javascript'})):null;
         try{await ctx.audioWorklet.addModule(url||fallback)}
         catch(err){if(!url)throw err;await ctx.audioWorklet.addModule(fallback)}
@@ -194,14 +194,127 @@ function attachStreet(ctx,input,output){
   };
 }
 
+// A playing buffer never has to be restarted to follow the model. In the
+// resting state its entire path is BufferSource -> Gain -> destination.
+function motionRouter(ctx,street){
+  const direct=ctx.destination, moving=new Set();
+  let away=false,spinning=false,spinUntil=0,rotor,input,rotorOutput,rotorOut,installed=false;
+  let cleanup;
+  const cross=.012;
+  function link(source,dest,level=1){
+    const gains=new Map();
+    let current=dest;
+    function send(target,value){
+      const gate=ctx.createGain();
+      gate.gain.value=value;
+      source.connect(gate).connect(target);
+      gains.set(target,gate);
+      return gate;
+    }
+    send(dest,level);
+    function release(target,gate){
+      if(gains.get(target)!==gate)return;
+      source.disconnect(gate);gate.disconnect();gains.delete(target);
+    }
+    function change(target,now){
+      if(current===target)return;
+      const old=current,prev=gains.get(old);
+      const next=gains.get(target)||send(target,0);
+      ramp(prev.gain,0,now,cross);
+      ramp(next.gain,level,now,cross);
+      current=target;
+      // A turn can reverse or a second throw can start inside a fade.
+      clearTimeout(prev.cleanup);
+      clearTimeout(next.cleanup);
+      prev.cleanup=setTimeout(()=>{
+        if(current!==old)release(old,prev);
+      },60);
+    }
+    function stop(t,fade){
+      for(const gate of gains.values())ramp(gate.gain,0,t,fade);
+    }
+    function dispose(){
+      for(const [target,gate] of gains){
+        clearTimeout(gate.cleanup);release(target,gate);
+      }
+    }
+    return {change,stop,dispose};
+  }
+  function ramp(param,value,t,fade){
+    if(param.cancelAndHoldAtTime)param.cancelAndHoldAtTime(t);
+    else{
+      const from=param.value;
+      param.cancelScheduledValues(t);param.setValueAtTime(from,t);
+    }
+    param.linearRampToValueAtTime(value,t+fade);
+  }
+  const output=()=>away?street:direct;
+  const path=()=>spinning?input:output();
+  function refresh(){
+    const now=ctx.currentTime;
+    rotorOut?.change(output(),now);
+    for(const wire of moving)wire.change(path(),now);
+  }
+  function plug(source,level){
+    if(spinning&&ctx.currentTime>=spinUntil)update();
+    const wire=link(source,path(),level);
+    moving.add(wire);
+    return {
+      stop(t,fade){moving.delete(wire);wire.stop(t,fade)},
+      dispose(){moving.delete(wire);wire.dispose()}
+    };
+  }
+  function distance(value){
+    if(away===value)return;
+    away=value;refresh();
+  }
+  function turn(dx,dy){
+    if(!dx&&!dy)return;
+    spinUntil=ctx.currentTime+.080;
+    if(!rotor){
+      // No worklet registration or initialisation on a normal strum.
+      input=ctx.createGain();
+      rotorOutput=ctx.createGain();
+      rotor=attachRotary(ctx,input,rotorOutput,true);
+      rotor.ready.then(()=>{
+        installed=true;
+        if(ctx.currentTime<spinUntil)update();
+        else rotor.reset();
+      });
+    }
+    rotor.move(dx,dy);
+  }
+  function update(){
+    if(!installed)return;
+    const turning=ctx.currentTime<spinUntil;
+    if(turning!==spinning){
+      clearTimeout(cleanup);
+      if(turning)rotorOut??=link(rotorOutput,output());
+      spinning=turning;refresh();
+      if(!turning)cleanup=setTimeout(disengage,32);
+    }
+    if(turning)rotor.update();
+  }
+  function disengage(){
+    rotorOut?.dispose();rotorOut=null;
+    rotor?.reset();
+  }
+  function reset(){
+    clearTimeout(cleanup);
+    spinUntil=0;disengage();
+    if(spinning||away){spinning=away=false;refresh()}
+  }
+  return {plug,distance,turn,update,reset};
+}
+
 // Adapted from Fret Atlas, Strat neck + middle. EGFxSet © 2022 Hegel Pedroza,
 // Gerardo Meza and Iran R. Roman. https://doi.org/10.5281/zenodo.7044411
 // CC BY 4.0 https://creativecommons.org/licenses/by/4.0/
 // Trimmed, level matched and tuned FLACs. Neighbouring frets are transposed at playback.
 const pluck=(()=>{
-  let ctx,bus,master,ready,bank,rotary,active=true,live=false,generation=0;
+  let ctx,bus,master,ready,bank,motion,active=true,live=false,generation=0;
   let fastTouch=false;
-  const echoSeconds=.29;
+  let clips,clipTask,packTask,failedPack=false;
   let ringingUntil=0;
   const voices=new Map(),takes=new Map();
   const load=(priority='high')=>fetch('strat.json',{priority}).then(r=>{if(!r.ok)throw Error('Audio unavailable');return r.json()});
@@ -243,6 +356,11 @@ const pluck=(()=>{
     // playback context and silent amp warm-up for the first user gesture.
     let offline;
     try{if(window.OfflineAudioContext)offline=new window.OfflineAudioContext(2,1,48000)}catch{}
+    if(ToneRig.preset()){
+      track(offline?prepareClips(offline):pack());
+      track(offline?prepareBand(offline):preloadBand());
+      return;
+    }
     raw=track(liveTakes()).catch(()=>null);
     track(preloadBand());
     for(const task of ToneRig.preload?.()||[])track(task);
@@ -260,6 +378,71 @@ const pluck=(()=>{
   const c7b9=[48,52,58,61],ebMaj7=[51,58,62,67],eDim7=[52,58,61,67];
   const bars=[fm9,abBb,gm7,c7b9,fm9,abBb,ebMaj7,eDim7];
   const beat=60/120,bar=4*beat,period=bar*bars.length;
+  const variants=[...new Set(bars)];
+  const useClips=()=>!failedPack&&ToneRig.preset();
+  function pack(){
+    return packTask??=fetch('ab-hits.bin?v=1',{priority:'high'}).then(res=>{
+      if(!res.ok)throw Error('Guitar pack unavailable');
+      return res.arrayBuffer();
+    }).catch(err=>{packTask=null;throw err});
+  }
+  async function decodeClips(context){
+    const bytes=await pack(),v=new DataView(bytes),queue=[],next=new Map();
+    for(let p=0;p<bytes.byteLength;){
+      const len=v.getUint8(p++);
+      const key=new TextDecoder().decode(new Uint8Array(bytes,p,len));p+=len;
+      const gain=v.getFloat32(p,true),size=v.getUint32(p+4,true);p+=8;
+      if(!size||!Number.isFinite(gain)||p+size>bytes.byteLength)throw Error('Invalid sample');
+      queue.push({key,gain,data:bytes.slice(p,p+size)});p+=size;
+    }
+    async function decode(){
+      while(queue.length){
+        const clip=queue.shift();
+        const buffer=await context.decodeAudioData(clip.data);
+        if(!buffer.length)throw Error('Empty sample');
+        // Preserve the +5 dB cut and its release without another audio node.
+        if(/:(cut|back)$/.test(clip.key)){
+          const boost=10**(5/20)-1;
+          for(let c=0;c<buffer.numberOfChannels;c++){
+            const data=buffer.getChannelData(c);
+            for(let j=0;j<data.length;j++)
+              data[j]*=1+boost*Math.exp(-Math.max(0,j/buffer.sampleRate-.085)/.005);
+          }
+        }
+        next.set(clip.key,{buffer,gain:clip.gain});
+      }
+    }
+    await Promise.all([decode(),decode(),decode()]);
+    variants.forEach((chord,n)=>{
+      for(const k of ['up','down','fast','cut','back'])if(!next.has(n+':'+k))throw Error('No strum');
+      chord.forEach((pitch,i)=>{if(!next.has('p'+pitch+':'+(3-i)))throw Error('No note')});
+    });
+    clips=next;
+  }
+  function prepareClips(context=ctx){
+    return clipTask??=decodeClips(context).catch(err=>{
+      failedPack=true;
+      console.warn('Falling back to live guitar',err);
+    }).finally(()=>{packTask=null});
+  }
+  function strikeClip(key){
+    const {buffer,gain}=clips.get(key);
+    const source=ctx.createBufferSource();
+    source.buffer=buffer;
+    const wire=motion.plug(source,gain*.63*soundOutput.master);
+    source.start();
+    const now=ctx.currentTime;
+    for(const v of voices.values())damp(v,now,.005);
+    voices.clear();
+    const voice={source,wire};
+    voices.set('clip',voice);
+    source.onended=()=>{
+      if(voices.get('clip')===voice)voices.delete('clip');
+      wire.dispose();
+    };
+    ringingUntil=now+buffer.duration;
+    hit=time;
+  }
   let bandData,decodedBand,bandBus,session,lastStroke=-Infinity,up=false;
   function preloadBand(){
     return bandData??=fetch('city-8.mp3?v=chop1',{priority:'auto'}).then(r=>{
@@ -357,7 +540,7 @@ const pluck=(()=>{
   }
   // Walk the actual voicing from the middle strings up and back down.
   const pickingOrder=[1,2,3,2,1,0];
-  // Change level after the amp, before delay and rotary. This includes
+  // Custom settings: change the level after the amp. This includes
   // both muted strings and pick noise without driving the amp harder.
   function cutLevel(at,cut){
     const gain=guitarLevel.gain;
@@ -366,7 +549,7 @@ const pluck=(()=>{
     gain.setTargetAtTime(cut?.63*10**(5/20):.63,change,.00042);
     if(cut)gain.setTargetAtTime(.63,at+.085,.005);
   }
-  function perform(at,action){
+  function perform(at,action,instant){
     const start=groove(at);
     const dt=at-lastStroke;
     lastStroke=at;
@@ -375,17 +558,20 @@ const pluck=(()=>{
     const measure=Math.max(0,Math.floor((at-start+lead)/bar+1e-7));
     const chord=bars[measure%bars.length];
     const muted=action==='cut';
-    const releaseAt=Math.max(ctx.currentTime,at-.004);
-    for(const v of voices.values())damp(v,releaseAt,muted?.004:.018);
-    cutLevel(at,muted);
-    voices.clear();
+    if(!instant){
+      const releaseAt=Math.max(ctx.currentTime,at-.004);
+      for(const v of voices.values())damp(v,releaseAt,muted?.004:.018);
+      cutLevel(at,muted);
+      voices.clear();
+    }
     if(action==='single'){
       if(session.noteBar!==measure){
         session.noteBar=measure;
         session.noteIndex=0;
       }
       const i=pickingOrder[session.noteIndex++%pickingOrder.length];
-      playNote(chord[i],at,.51,3-i,beat);
+      if(instant)strikeClip('p'+chord[i]+':'+(3-i));
+      else playNote(chord[i],at,.51,3-i,beat);
       up=false;
       session.lastSingle=true;
       hit=time;
@@ -393,6 +579,11 @@ const pluck=(()=>{
     }
     up=!session.lastSingle&&dt<.34&&!up;
     session.lastSingle=false;
+    if(instant){
+      const kind=muted?(up?'back':'cut'):up?'up':dt<.18?'fast':'down';
+      strikeClip(variants.indexOf(chord)+':'+kind);
+      return;
+    }
     const count=up?3:4;
     const spacing=muted?(up?.006:.007):up?.007:dt<.18?.007:.010;
     if(muted)rake(at,up);
@@ -457,23 +648,42 @@ const pluck=(()=>{
   function connect(){
     fastTouch=touchScreen.matches;
     ctx=new (window.AudioContext||window.webkitAudioContext)({latencyHint:'interactive'});
-    warmScrapes(ctx);
-    bus=ctx.createBiquadFilter();bus.type='highpass';bus.frequency.value=24;bus.Q.value=.707;
     const limiter=soundOutput.guard(ctx,fastTouch);
     master=ctx.createGain();master.gain.value=0;
-    postAmp=ctx.createGain();postAmp.gain.value=0;
-    ToneRig.attach(ctx,bus,postAmp);
-    const mix=ctx.createGain();
-    guitarLevel=ctx.createGain();guitarLevel.gain.value=.63;
-    postAmp.connect(guitarLevel).connect(mix);
     streetBus=ctx.createGain();
-    rotary=attachRotary(ctx,mix,streetBus,fastTouch);
-    followDepth=attachStreet(ctx,streetBus,limiter);
+    const thrown=ctx.createGain();thrown.gain.value=1/soundOutput.master;
+    thrown.connect(streetBus);
+    motion=motionRouter(ctx,thrown);
+    const position=attachStreet(ctx,streetBus,limiter);
+    followDepth=(f,advance)=>{
+      motion.distance(!!f);
+      position(f,advance);
+    };
     bandBus=ctx.createGain();bandBus.gain.value=.98;bandBus.connect(limiter);
     limiter.connect(master).connect(ctx.destination);
-    const echo=ctx.createDelay(),send=ctx.createGain(),tone=ctx.createBiquadFilter();
-    echo.delayTime.value=echoSeconds;send.gain.value=.13;tone.type='lowpass';tone.frequency.value=4200;
-    guitarLevel.connect(send).connect(echo).connect(tone).connect(mix);
+  }
+  // Only the hidden tone editor, custom settings or pack failure need NAM.
+  async function prepareLive(){
+    if(!bus){
+      warmScrapes(ctx);
+      bus=ctx.createBiquadFilter();bus.type='highpass';bus.frequency.value=24;bus.Q.value=.707;
+      postAmp=ctx.createGain();postAmp.gain.value=0;
+      ToneRig.attach(ctx,bus,postAmp);
+      guitarLevel=ctx.createGain();guitarLevel.gain.value=.63;
+      const guard=soundOutput.guard(ctx,fastTouch);
+      postAmp.connect(guitarLevel).connect(guard);
+      motion.plug(guard,soundOutput.master);
+      if(!ready&&!raw)raw=liveTakes().catch(()=>null);
+    }
+    await Promise.all([ToneRig.ready(),prepareBank()]);
+    primeAmp();
+  }
+  async function prepareGuitar(preview=false){
+    if(!preview&&useClips()){
+      await prepareClips();
+      if(useClips())return;
+    }
+    await prepareLive();
   }
   function prepareBank(context=ctx){
     return ready??=prepare(context).catch(err=>{ready=null;raw=null;throw err});
@@ -493,6 +703,11 @@ const pluck=(()=>{
     primedAt=start+.056;
   }
   function damp(v,t,fade=.018){
+    if(v.wire){
+      v.wire.stop(t,fade);
+      v.source.stop(t+fade+.001);
+      return;
+    }
     v.gate.gain.setValueAtTime(1,t);
     v.gate.gain.linearRampToValueAtTime(0,t+fade);
     v.source.stop(t+fade+.001);
@@ -530,12 +745,12 @@ const pluck=(()=>{
       for(const n of [source,env,pan,gate])n.disconnect();
     };
     source.start(at,offset);source.stop(end+.002);
-    ringingUntil=Math.max(ringingUntil,end+echoSeconds);
+    ringingUntil=Math.max(ringingUntil,end);
   }
   function status(on){
     active=on;progress();
     if(!on){
-      stopBand();live=false;ringingUntil=0;rotary?.reset();
+      stopBand();live=false;ringingUntil=0;motion?.reset();
       for(const src of impacts)src.stop();
       impacts.clear();
     }
@@ -548,17 +763,15 @@ const pluck=(()=>{
   }
   // Default ON is an armed state. Unlock on user input without playing
   // a startup chord or queuing hover sounds behind the autoplay policy.
-  async function enable(token){
+  async function enable(token,preview=false){
     if(!ctx)connect();
     const resumed=ctx.resume();
     track(prepareBand());
     prepareImpact();
     if(active)master.gain.setTargetAtTime(soundOutput.master,ctx.currentTime,.005);
-    const output=Promise.all([resumed,ToneRig.ready(),rotary.ready]).then(()=>{
-      if(token===generation&&active)primeAmp();
-    });
-    await Promise.all([track(output),track(prepareBank())]);
+    await Promise.all([resumed,track(prepareGuitar(preview))]);
     if(token!==generation||!active)return false;
+    if(flight?.path?.length)followDepth(flight);
     live=true;
     return true;
   }
@@ -578,9 +791,8 @@ const pluck=(()=>{
     }
     try{
       status(true);
-      if(!await enable(token))return;
-      if(flight)followDepth(flight);
-      if(!preview){groove(Math.max(primedAt,ctx.currentTime+.009));return}
+      if(!await enable(token,preview))return;
+      if(!preview){groove(ctx.currentTime);return}
       for(const voice of voices.values())damp(voice,ctx.currentTime);
       voices.clear();
       takes.clear();
@@ -602,7 +814,7 @@ const pluck=(()=>{
       if(!ctx)connect();
       prepareImpact();
       track(prepareBand());
-      track(prepareBank()); // enable() retries on release
+      track(prepareGuitar()); // enable() retries on release
     }catch(err){fail(generation,err)}
   });
   window.addEventListener('pointerup',e=>{
@@ -616,7 +828,7 @@ const pluck=(()=>{
     if(ctx){
       master.gain.setTargetAtTime(0,ctx.currentTime,.006);
       for(const v of voices.values())damp(v,ctx.currentTime);
-      voices.clear();live=false;ringingUntil=0;rotary.reset();
+      voices.clear();live=false;ringingUntil=0;motion.reset();
     }
   }
   document.addEventListener('visibilitychange',()=>{if(document.hidden)leave()});
@@ -629,15 +841,19 @@ const pluck=(()=>{
       if(!live||ctx.state!=='running'){
         if(!await enable(token))return;
       }
+      // Keep the hot path synchronous, including after a spin or throw.
+      if((useClips()&&!clips)||(!useClips()&&(!bank||primedAt===undefined))){
+        await track(prepareGuitar());
+      }
       if(token!==generation||!active)return;
+      if(useClips()&&clips){perform(ctx.currentTime,action,true);return}
+      if(!bank)return;
       if(ctx.currentTime<primedAt&&lastStroke>=primedAt)return;
-      // Once primed, schedule the first string at the current audio time on
-      // touch devices. Only the remaining strings need a future start.
-      perform(Math.max(primedAt,ctx.currentTime+(fastTouch?0:.006)),action);
+      perform(Math.max(primedAt,ctx.currentTime),action,false);
     }catch(err){fail(token,err)}
     finally{if(pendingTap===token)pendingTap=undefined}
   };
-  // The impact joins the guitar after the amp, musical echo and rotary.
+  // Impacts share the throw trajectory, never the rotating speaker.
   let streetBus,followDepth;
   const knock={url:'impact.mp3'},shatter={url:'glass-break.mp3'};
   const impacts=new Set();
@@ -708,9 +924,9 @@ const pluck=(()=>{
     }catch(err){console.warn('Impact playback unavailable',err)}
   };
   trigger.rotate=(dx,dy)=>{
-    if(live&&ctx.currentTime<ringingUntil)rotary.move(dx,dy);
+    if(live&&ctx.currentTime<ringingUntil)motion.turn(dx,dy);
   };
-  trigger.update=()=>{if(live)rotary.update()};
+  trigger.update=()=>{if(live)motion.update()};
   trigger.isMuted=()=>!active;
   trigger.restoreMute=muted=>{if(muted===active)status(!muted)};
   trigger.preview=()=>startSound(true);
@@ -1332,6 +1548,7 @@ for(const button of instruments.keys()){
   }
   button.addEventListener('pointerdown',e=>{
     if(e.button!==0)return;
+    stroke(button);
     fingers.add(e.pointerId);
     button.classList.add('contact');
     if(!flash)flash=requestAnimationFrame(()=>{
@@ -1340,7 +1557,6 @@ for(const button of instruments.keys()){
         if(!fingers.size)button.classList.remove('contact');
       });
     });
-    stroke(button);
   },{passive:true});
   // Track release even when the finger slides beyond the round hit area.
   window.addEventListener('pointerup',lift,{passive:true});

@@ -120,5 +120,7 @@ const ToneRig=(()=>{
   brand.addEventListener('click',()=>{if(panel.hidden&&++taps===10)open(true)});
   close.onclick=()=>open(false);
   document.addEventListener('keydown',e=>{if(!panel.hidden&&e.key==='Escape')open(false)});
-  return {attach,ready,preload};
+  // The instant takes were printed with exactly this setting.
+  const preset=()=>on&&Object.keys(initial).every(k=>values[k]===initial[k]);
+  return {attach,ready,preload,preset};
 })();

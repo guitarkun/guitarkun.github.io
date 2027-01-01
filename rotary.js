@@ -108,7 +108,12 @@ class GuitarCabinet extends AudioWorkletProcessor {
     this.head=this.pending=this.running=0;
     this.port.onmessage=({data})=>{
       if(data==='reset'){
-        this.pending=this.horn.lag=this.drum.lag=0;
+        this.running=this.pending=this.horn.lag=this.drum.lag=0;
+        this.mid.fill(0);this.side.fill(0);
+        for(const rotor of [this.horn,this.drum]){
+          rotor.ring.fill(0);
+          rotor.left.filtered=rotor.right.filtered=0;
+        }
         this.horn.mix=this.drum.mix=this.horn.dm=this.drum.dm=0;
       }else if(Number.isFinite(data)){
         this.pending+=data;
