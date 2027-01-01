@@ -1,0 +1,445 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<link rel="preload" as="image" href="still-v02.webp?v=eye2" fetchpriority="high">
+<link rel="preload" as="image" href="mark.webp" fetchpriority="high">
+<script defer src="viewer-v2.js?v=eye2" fetchpriority="high"></script>
+<script defer src="bpm100.js?v=1" fetchpriority="high"></script>
+<link rel="preload" as="fetch" href="ab-hits.bin?v=1" crossorigin fetchpriority="high">
+<link rel="preload" as="fetch" href="bpm100.mp3" crossorigin>
+<link rel="preload" href="v02-delta.bin?v=eye2" as="fetch" crossorigin fetchpriority="high">
+<title>ギターくん ⁄ BPM 100 試聴</title>
+<meta name="robots" content="noindex,nofollow,noarchive">
+<meta name="theme-color" content="#3865aa">
+<style id="page-css">
+* {box-sizing:border-box}
+body,h1 {margin:0}
+body {color:white;background:#3766ad;font:700 16px/1.15 Arial,"Helvetica Neue",sans-serif}
+/* The desktop scene shares a single lens. */
+main {filter:url(#lens)}
+body::before,body::after {
+  content:"";position:fixed;inset:0;pointer-events:none;z-index:4
+}
+body::before {
+  background:
+    radial-gradient(ellipse 57% 70% at 82% 23%,rgba(255,217,174,.13),transparent 80%),
+    radial-gradient(ellipse 73% 74% at 50% 46%,transparent 44%,rgba(39,29,66,.08) 76%,rgba(27,21,54,.23) 100%)
+}
+body::after {
+  /* Static, monochrome grain sits on the film plane, after the optical blur. */
+  background-image:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='192' height='192'%3E%3Cfilter id='g' x='0' y='0' width='100%25' height='100%25' color-interpolation-filters='sRGB'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='.78' numOctaves='3' stitchTiles='stitch'/%3E%3CfeColorMatrix values='1.7 0 0 0 -.35 1.7 0 0 0 -.35 1.7 0 0 0 -.35 0 0 0 0 1'/%3E%3C/filter%3E%3Cpath fill='%23808080' filter='url(%23g)' d='M0 0H192V192H0Z'/%3E%3C/svg%3E");
+  mix-blend-mode:overlay;opacity:.068
+}
+main {height:100vh;height:100dvh;position:relative;isolation:isolate;overflow:hidden;user-select:none;touch-action:pinch-zoom;--size:min(70vw,109vh);--size:min(70vw,109dvh)}
+
+.backdrop {display:contents}
+.sky {
+  position:absolute;inset:0;z-index:-3;width:100%;height:100%;
+  object-fit:cover;object-position:50% 100%;
+  filter:contrast(.9) brightness(.985) saturate(.84)
+}
+.backdrop::after {
+  content:'';position:absolute;inset:0;z-index:-2;pointer-events:none;
+  background:
+    linear-gradient(rgba(24,38,86,.18),transparent 25%),
+    linear-gradient(transparent 76%,rgba(21,24,58,.15) 84%,rgba(17,23,54,.59) 96%,rgba(15,19,46,.55)),
+    radial-gradient(ellipse 48% 23% at 41% 78%,rgba(255,217,227,.16),transparent),
+    radial-gradient(ellipse 42% 54% at 80% 19%,rgba(255,239,221,.12),transparent)
+}
+/* Tighten the portrait framing around the crossing, not the sky. */
+@media(max-aspect-ratio:11/10){
+ .sky {object-position:50% 60%}
+}
+@media(max-aspect-ratio:4/5){
+ .sky {width:125%;height:125%;inset:-18.4% auto auto -12.5%;object-position:50% 60%}
+ .backdrop::after {
+   background:
+     linear-gradient(transparent 69%,rgba(21,26,59,.15) 77%,rgba(17,23,54,.57) 91%,rgba(15,19,46,.39)),
+     radial-gradient(ellipse 68% 25% at 55% 52%,rgba(58,53,103,.23),transparent),
+     radial-gradient(ellipse 66% 27% at 41% 65%,rgba(255,218,232,.105),transparent)
+ }
+}
+.defs {position:absolute}
+h1 {position:absolute;z-index:2;left:50%;top:max(6%,env(safe-area-inset-top));width:min(28vw,40vh);transform:translateX(-50%);filter:drop-shadow(0 2px 8px #16275652)}
+h1 img {display:block;width:100%;height:auto;filter:url(#whiteInk)}
+button,a {color:inherit;font:inherit;cursor:pointer;touch-action:manipulation;-webkit-tap-highlight-color:transparent}
+button {padding:0;border:0;background:none}
+button:focus-visible,a:focus-visible {outline:3px solid white;outline-offset:4px;border-radius:5px}
+#sound[aria-pressed=true] .off,#sound[aria-pressed=false] .on{display:none}
+/* Anchor the hover to the crossing in each crop. Cap the resting height
+   on narrower screens so the body stays clear of the road and links. */
+main {--ground:89.5%;--rest:58%}
+#stage {position:absolute;z-index:1;width:var(--size);aspect-ratio:1.6;left:50%;top:min(var(--rest),calc(var(--ground) - var(--size) * .29));transform:translate(-50%,-50%);pointer-events:none;perspective:115vw}
+#still,#stage canvas {position:absolute;inset:0;width:100%;height:100%;pointer-events:none}
+#still {object-fit:contain}
+#play {position:absolute;inset:20% 5% 13%;pointer-events:auto;border-radius:40%;touch-action:pinch-zoom}
+#shade {position:absolute;top:var(--ground);left:45%;width:calc(var(--size) * .66);height:5.6%;transform:translate(-50%,-50%);background:radial-gradient(ellipse closest-side,#27224382,transparent),radial-gradient(ellipse 34% 48% at 35% 50%,#30234277,transparent);filter:blur(clamp(4px,.72vmin,11px));mix-blend-mode:multiply;pointer-events:none}
+nav {position:absolute;z-index:2;bottom:max(6%,env(safe-area-inset-bottom));left:50%;transform:translateX(-50%);display:flex;gap:clamp(2rem,4.6vw,6rem);align-items:center}
+nav a {display:flex;align-items:center;justify-content:center;width:52px;height:48px;text-decoration:none;font-size:clamp(1.8rem,2.4vw,2.4rem);filter:drop-shadow(0 2px 4px #0b0c26ba);transition:transform .25s cubic-bezier(.2,1,.35,1)}
+nav svg {height:1em;width:1em;fill:currentColor}
+nav svg.yt {width:1.33em}
+nav span,.visually-hidden {position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%)}
+@media(hover:hover) {a:hover {transform:translateY(-5px) scale(1.055)}}
+@media(max-aspect-ratio:11/10) {
+ main {--ground:81.5%;--rest:56%}
+}
+@media(max-aspect-ratio: 6/5) {
+ main {--size:86vw}
+ h1 {top:9%;width:36vw}
+}
+@media(max-aspect-ratio:4/5) {
+ /* Shift the street, shadow and subject together to keep the hover height. */
+ main {--size:93vw;--ground:71.6%;--rest:51.6%}
+ h1 {width:58.5vw;top:15.5%}
+ #stage {left:51.5%}
+ #shade {top:clamp(82.3%,calc(50% + 56vw),96%);left:41%;height:3.8%}
+ nav {bottom:max(8%,env(safe-area-inset-bottom))}
+}
+@media(max-width:760px),(max-aspect-ratio:4/5) {
+ nav {gap:clamp(.9rem,8vw,4rem)}
+ nav a {width:48px;font-size:2rem}
+}
+@media(max-height:480px) and (orientation:landscape) {
+ nav {bottom:3%}
+ h1 {top:4%}
+ main {--rest:54%}
+}
+@media(prefers-reduced-motion:reduce){a{transition:none}}
+#brand {display:block;width:100%;cursor:default;touch-action:manipulation;user-select:none;-webkit-touch-callout:none}
+#brand img {pointer-events:none}
+#tone-panel {position:fixed;right:max(3.3vw,env(safe-area-inset-right));top:max(4.5rem,calc(env(safe-area-inset-top) + 3.2rem));width:min(25rem,calc(100vw - 1.5rem));max-height:calc(100dvh - 6rem - env(safe-area-inset-top) - env(safe-area-inset-bottom));overflow:auto;overscroll-behavior:contain;background:#fcfbf4;color:#272722;border:1px solid #dad7cb;box-shadow:0 12px 44px #09173035;z-index:5;padding:1rem 1.3rem .8rem;border-radius:1.2rem;font:500 1rem/1.45 system-ui,sans-serif;--green:#22776c;--rule:#d8d5c9}
+#tone-panel header,.tone-row {display:flex;align-items:center;justify-content:space-between;gap:.35rem}
+#tone-panel header {padding-bottom:.65rem;border-bottom:1px solid var(--rule)}
+#tone-panel h2 {font:700 1.2rem/1.4 "Yu Mincho",serif;letter-spacing:.04em;margin:0}
+#tone-panel button {display:inline-flex;gap:.36rem;align-items:center;justify-content:center;min-height:2.55rem;padding:0 .74rem;color:inherit;background:transparent;border:1px solid var(--rule);border-radius:10px;font-weight:600;font-size:.875rem}
+#tone-panel #tone-close {width:2.35rem;min-height:2.35rem;border-radius:50%;padding:0}
+#tone-panel #nam-test {background:var(--green);color:white;border-color:var(--green);padding:0 .98rem}
+#tone-panel button:hover {border-color:#22776c}
+#tone-panel :focus-visible {outline:2px solid var(--green);outline-offset:2px}
+.model-row {padding:.75rem 0 .55rem}
+.model-row label {display:inline-flex;gap:.45rem;align-items:center;cursor:pointer;min-height:2rem}
+.model-row strong {font-size:.97rem;font-weight:600}
+#tone-panel svg,#nam-on {filter:url(#iconLens)}
+#nam-on {width:1.02rem;height:1.02rem;margin:0;accent-color:var(--green)}
+#nam-status {font-size:.875rem;margin:0;color:#445f59}
+#nam-status:not(:empty) {padding-bottom:.5rem}
+#tone-faders {display:grid;gap:.12rem}
+.fader {display:grid;grid-template-columns:2.6rem 1fr 4.4rem;align-items:center;gap:.55rem;min-height:2.24rem;font-size:.96rem}
+.fader input {margin:0;width:100%;min-width:0;cursor:pointer;appearance:none;background:transparent;height:1.95rem;touch-action:none;accent-color:var(--green)}
+.fader input:disabled {opacity:.42;cursor:default}
+.fader input::-webkit-slider-runnable-track {height:.48rem;background:linear-gradient(to right,var(--green) var(--pct),#e7e7e4 var(--pct));border-radius:99px;box-shadow:inset 0 0 0 1px #3332}
+.fader input::-webkit-slider-thumb {appearance:none;background:var(--green);width:1.1rem;height:1.1rem;border-radius:50%;margin-top:-.31rem}
+.fader input::-moz-range-thumb {background:var(--green);width:1.1rem;height:1.1rem;border:0;border-radius:50%}
+.fader input::-moz-range-track {height:.48rem;background:#e7e7e4;border-radius:99px}
+.fader input::-moz-range-progress {height:.48rem;background:var(--green);border-radius:99px}
+.fader output {text-align:right;font:500 .915rem/1.3 system-ui,sans-serif;font-variant-numeric:tabular-nums;color:#534f47}
+.actions {padding-top:.95rem;border-top:1px solid var(--rule);margin-top:.78rem;flex-wrap:wrap}
+#tone-text {width:100%;height:6rem;margin-top:.6rem;font:inherit;font-size:.875rem}
+#credits {font-size:.8rem;color:#615f59;margin-top:.6rem;overflow-wrap:anywhere}
+#credits summary {cursor:pointer;padding:.24rem 0}
+#credits div {padding:.4rem 0;user-select:text;line-height:1.55}
+@media(max-width:760px),(max-height:550px) {
+ #tone-panel {padding:.8rem 1rem;right:.75rem;top:auto;bottom:max(.75rem,env(safe-area-inset-bottom));max-height:calc(100dvh - 5rem - env(safe-area-inset-top) - env(safe-area-inset-bottom))}
+ #tone-panel .actions button {padding:0 .55rem}
+}
+@media(max-width:370px){#tone-panel .actions button{flex:auto}}
+
+/* Both corner controls share a hit area and baseline. */
+main {
+ --corner-size:clamp(57px,4.5vw,69px);
+ --corner-top:max(calc(3.4% + 24px - var(--corner-size) * .5),env(safe-area-inset-top));
+ --corner-right:max(3.3%,env(safe-area-inset-right))
+}
+.model-link,#sound {
+ display:grid;place-items:center;position:absolute;z-index:3;
+ top:var(--corner-top);width:var(--corner-size);aspect-ratio:52/55;
+}
+.model-link {left:max(3.3%,env(safe-area-inset-left))}
+#sound {right:var(--corner-right)}
+.model-link svg,#sound svg {display:block;width:100%;height:auto;pointer-events:none;filter:drop-shadow(0 1px 3px #182143aa)}
+#sound svg {overflow:visible}
+@media(max-width:760px),(max-aspect-ratio:4/5){main{--corner-size:60px}}
+@media(prefers-reduced-motion:no-preference){.model-link,#sound{transition:transform .2s cubic-bezier(.2,1,.35,1)}}
+.model-link:active,#sound:active{transform:scale(.94)}
+@media(max-height:480px) and (orientation:landscape){main{--corner-top:max(1%,env(safe-area-inset-top))}}
+
+#play{cursor:grab;border-radius:12%;inset:19% 4% 13%}
+#play:active{cursor:grabbing}
+
+@supports selector(:has(*)) {
+  #play:focus-visible {outline:none}
+  #stage:has(#play:focus-visible) {filter:drop-shadow(0 0 6px #fff) drop-shadow(0 0 3px #1d346d)}
+}
+@media(forced-colors:active){#play:focus-visible{outline:2px solid Highlight}}
+
+/* Keep the static street and moving guitar on separate surfaces on touch
+   screens. Pressing a pick no longer invalidates the full-screen lens. */
+@media (pointer:coarse), (max-width:760px) {
+ main {filter:none}
+ .backdrop {
+   display:block;position:absolute;inset:0;z-index:-1;overflow:hidden;
+   filter:url(#lens);pointer-events:none;will-change:transform
+ }
+ #stage {filter:url(#lens);will-change:transform}
+ #brand {filter:url(#lens)}
+ nav svg,#audio-load svg {filter:url(#iconLens)}
+ #sound svg,.model-link svg {filter:url(#iconLens) drop-shadow(0 1px 3px #182143aa)}
+ #picks button {will-change:transform}
+ /* Cache only the three static glyphs. Press feedback stays on the parent. */
+ #picks button svg {
+   filter:url(#iconLens) drop-shadow(0 2px 3px #11183166);
+   will-change:transform
+ }
+}
+/* The clear area between the three picks stays available to the scene. */
+#picks {
+ --diameter:clamp(68px, min(20vw,10.5vh), 104px);
+ position:absolute;z-index:3;pointer-events:none;
+ right:max(4%,calc(env(safe-area-inset-right) + 12px));
+ bottom:calc(max(8%,env(safe-area-inset-bottom)) + 60px);
+ width:calc(1.78 * var(--diameter));height:calc(1.72 * var(--diameter));
+}
+#picks button {
+ --size:calc(.69 * var(--diameter));
+ position:absolute;display:grid;place-items:center;
+ width:var(--size);height:var(--size);border-radius:50%;
+ color:white;pointer-events:auto;touch-action:none;-webkit-touch-callout:none;
+ background:rgba(14,24,47,.32);
+ box-shadow:inset 0 0 0 1px #ffffff36,inset 0 0 12px #20305628,0 2px 6px #06162d1a;
+}
+#picks #pick {
+ --size:var(--diameter);left:calc(.78 * var(--diameter));bottom:calc(.29 * var(--diameter));
+ background:rgba(17,32,57,.38);
+ box-shadow:inset 0 0 0 1.5px #ffffff8c,0 2px 9px #10173735;
+}
+#pick::before {
+ content:"";position:absolute;inset:5%;border-radius:50%;
+ border:1px solid #ffffff38;border-top-color:#fff9;border-bottom-color:#fff9;
+ transform:rotate(32deg);pointer-events:none;
+}
+#cut {bottom:0;left:0}
+#single {left:calc(.16 * var(--diameter));top:0}
+#picks svg {
+ display:block;width:68%;height:auto;pointer-events:none;transform:rotate(13deg);
+ filter:drop-shadow(0 2px 3px #11183166);
+}
+#picks #pick svg {width:72%}
+#picks #cut svg {width:61%}
+#picks #single svg {transform:rotate(8deg)}
+#picks kbd {
+ position:absolute;right:-3%;bottom:0;pointer-events:none;
+ min-width:1.67em;text-align:center;color:#fff;
+ background:#202b49ed;border:1.5px solid #ffffffe0;border-bottom-width:3px;border-radius:.36em;
+ font:700 clamp(12px,calc(var(--size)*.18),21px)/1.4 Arial,sans-serif;
+ box-shadow:0 2px 5px #10123742;
+}
+#picks button:focus-visible {border-radius:50%;outline-offset:3px}
+@media (pointer:coarse){#picks kbd{display:none}}
+@media (hover:hover){#picks button:hover{background-color:#1a2f55a6;box-shadow:inset 0 0 0 1.5px #ffffffb0,0 2px 8px #10173742}}
+#picks :is(#pick,#cut,#single):is(.contact,.pressed,:focus-visible:active) {background-color:#e7f5ff5c;box-shadow:inset 0 0 0 2px white,0 0 14px #def0ff75}
+#picks button:is(.contact,.pressed,:focus-visible:active) kbd {background:white;color:#263451;border-color:white}
+@media (prefers-reduced-motion:no-preference){
+ #picks button {transition:transform .105s cubic-bezier(.2,1.3,.45,1)}
+ #picks button:is(.contact,.pressed,:focus-visible:active){transform:scale(.92);transition:none}
+}
+@media (orientation:landscape){
+ #picks {--diameter:clamp(64px,min(10.8vw,20vh),120px);bottom:max(4.5%,calc(env(safe-area-inset-bottom) + 10px))}
+}
+@media (min-width:540px) and (max-width:1050px) and (orientation:landscape){
+ nav {left:41%;gap:clamp(12px,3.4vw,32px)}
+}
+@media (max-width:620px) and (orientation:landscape){
+ nav {left:32%;gap:1.5vw}
+ nav a {width:44px}
+ #picks {right:max(2.5%,env(safe-area-inset-right))}
+}
+@media (max-width:420px) and (orientation:landscape){
+ nav {width:96px;left:21%;display:grid;grid-template-columns:1fr 1fr;gap:0}
+}
+#audio-load {
+ position:absolute;right:var(--corner-right);top:calc(var(--corner-top) + var(--corner-size) + 8px);
+ width:clamp(120px,9.5vw,148px);z-index:3;pointer-events:none;
+ font:700 1.05rem/1.25 Arial,sans-serif;letter-spacing:.01em;
+ filter:drop-shadow(0 1px 3px #10234aa6);
+}
+#audio-load span {display:flex;align-items:center;justify-content:center;gap:.35em}
+#audio-load svg {width:1.23em;height:1.23em}
+#audio-load progress {
+ display:block;appearance:none;border:none;width:100%;height:5px;margin-top:6px;
+ border-radius:4px;overflow:hidden;color:white;background:#ffffff50;
+}
+#audio-load progress::-webkit-progress-bar {background:transparent}
+#audio-load progress::-webkit-progress-value {background:white;transition:width .16s}
+#audio-load progress::-moz-progress-bar {background:white}
+@media (max-width:760px),(max-aspect-ratio:4/5) {
+ #audio-load {width:102px;font-size:.96rem}
+}
+@media (max-aspect-ratio:4/5) {
+ #audio-load {right:calc(var(--corner-right) + var(--corner-size) + 10px);top:calc(var(--corner-top) + 16px)}
+}
+
+
+@media (prefers-reduced-motion:no-preference) {
+  .entering .panel {animation:palette-in 530ms cubic-bezier(.2,.75,.15,1) 180ms both}
+  @keyframes palette-in {from {opacity:0;transform:translateX(56px)}}
+  @media (max-width:850px), (max-aspect-ratio:9/10) {
+    @keyframes palette-in {from {opacity:0;transform:translateY(38px)}}
+  }
+}
+
+/* A single camera crop on both scenes. The guitar keeps its own canvas. */
+main img.sky,main #shibuya-3d {
+ position:absolute;inset:0;width:100%;height:100%;object-fit:cover;object-position:50% 50%;
+ z-index:-3;filter:none;pointer-events:none;border-radius:0
+}
+main #shibuya-3d {opacity:0;transition:opacity .32s ease-out}
+main #shibuya-3d.ready {opacity:1}
+@media(prefers-reduced-motion:reduce){main #shibuya-3d{transition:none}}
+</style>
+<!-- 3D背景は国土交通省「Project PLATEAU 渋谷区（2025年度）」と東京都「区部点群データ」を加工。配置の照合にPASCO CORPORATIONの渋谷駅周辺3Dデータ（CC BY 4.0）を使用。
+Shibuya 3D scene adapted from Project PLATEAU (Shibuya 2025, MLIT), Tokyo Metropolitan Government point cloud data, and PASCO CORPORATION (CC BY 4.0).
+© OpenStreetMap contributors • 地理院タイル（全国最新写真）を参照
+https://www.geospatial.jp/ckan/dataset/plateau-13113-shibuya-ku-2025
+https://www.mlit.go.jp/plateau/site-policy/
+https://www.geospatial.jp/ckan/dataset/tokyopc-23ku-2024
+https://3dcel.com/opendata/
+https://creativecommons.org/licenses/by/4.0/
+https://maps.gsi.go.jp/
+https://www.openstreetmap.org/copyright -->
+<script defer fetchpriority="low" src="crossing-scene.js?v=neck1"></script>
+<style>
+#tempo,#listen{font-family:system-ui,sans-serif;color:white;letter-spacing:.02em}
+#tempo{position:absolute;left:max(4%,env(safe-area-inset-left));top:var(--corner-top);height:var(--corner-size);display:flex;gap:4px;align-items:center;font-size:clamp(21px,3vw,31px);text-shadow:0 1px 7px #152c6099}
+#tempo small{font-size:.49em;letter-spacing:.07em}
+#listen{position:fixed;z-index:8;bottom:max(4.5%,calc(12px + env(safe-area-inset-bottom)));left:50%;transform:translateX(-50%);display:flex;align-items:center;justify-content:center;gap:10px;font-size:16px;font-weight:700;padding:0 23px;min-height:50px;white-space:nowrap;background:#17234bd9;border-radius:30px;border:1px solid #ffffff85;box-shadow:0 4px 15px #161c3c38}
+#listen:active{background:#304c8c}
+#listen svg{width:19px}
+#listen[aria-pressed=false] rect,#listen[aria-pressed=true] path{display:none}
+#brand{pointer-events:none}
+@media(orientation:landscape) and (max-width:750px){#listen{left:6%;transform:none;padding:0 14px;font-size:14px;min-height:44px}}
+</style></head>
+<body>
+<svg width="0" height="0" aria-hidden="true" class="defs">
+  <defs>
+    <filter id="lens" color-interpolation-filters="sRGB" x="0" y="0" width="100%" height="100%">
+      <!-- Retain a sharp core, plus a short diffusion lobe around fine details. -->
+      <feGaussianBlur in="SourceGraphic" stdDeviation="1.5" edgeMode="duplicate" result="soft"/>
+      <feComposite in="SourceGraphic" in2="soft" operator="arithmetic" k2=".59" k3=".41" result="detail"/>
+      <!-- Isolate bright light before scattering it. The darker areas receive less flare. -->
+      <feColorMatrix in="soft" type="matrix" values="
+        .34 .95 .11 0 -.865
+        .26 .75 .09 0 -.695
+        .22 .62 .08 0 -.566
+        0   0   0   1  0" result="light"/>
+      <feGaussianBlur in="light" stdDeviation="23" edgeMode="duplicate" result="halo"/>
+      <feComposite in="halo" in2="detail" operator="arithmetic" k1=".65" k2=".49" result="scatter"/>
+      <feBlend in="scatter" in2="detail" mode="screen" result="exposed"/>
+      <feColorMatrix in="exposed" type="matrix" values="
+        1.019 -.012 -.012 0 .031
+        -.012 1.018 -.018 0 .016
+        -.028 -.012  .966 0 .061
+         0     0     0    1 0"/>
+    </filter>
+    <filter id="iconLens" color-interpolation-filters="sRGB" x="-45%" y="-45%" width="190%" height="190%">
+      <feGaussianBlur in="SourceGraphic" stdDeviation="1.05" result="soft"/>
+      <feComposite in="SourceGraphic" in2="soft" operator="arithmetic" k2=".64" k3=".36" result="core"/>
+      <feColorMatrix in="soft" type="matrix" values="
+        .76 0 0 0 .24
+        0 .75 0 0 .22
+        0 0 .74 0 .18
+        0 0 0 .31 0" result="light"/>
+      <feGaussianBlur in="light" stdDeviation="3.5" result="halo"/>
+      <feMerge><feMergeNode in="halo"/><feMergeNode in="core"/></feMerge>
+    </filter>
+  </defs>
+</svg>
+<main>
+  <div class="backdrop" aria-hidden="true">
+  <picture aria-hidden="true">
+    <source media="(max-aspect-ratio: 4/5)" srcset="crossing-phone.webp?v=street8">
+    <img class="sky" src="crossing-desk.webp?v=street8" alt="" fetchpriority="high" draggable="false">
+  </picture>
+  </div>
+  <svg width="0" height="0" class="defs" aria-hidden="true"><defs>
+    <filter id="whiteInk" color-interpolation-filters="sRGB"><feColorMatrix type="matrix" values="0 0 0 0 1 0 0 0 0 1 0 0 0 0 1 -0.4 -0.4 -0.4 0 1.14"/></filter>
+  </defs></svg>
+  <h1><button type="button" id="brand" disabled aria-controls="tone-panel" aria-expanded="false"><img src="mark.webp" fetchpriority="high" width="771" height="245" alt="ギターの妖精 ギターくん" draggable="false"></button></h1>
+  <span id="tempo">100 <small>BPM</small></span>
+  <button id="sound" aria-pressed="true" aria-label="サウンドをオフにする">
+    <svg viewBox="0 0 24 24" aria-hidden="true" fill="currentColor">
+      <path d="M3 8h4l5.5-4.5a.8.8 0 0 1 1.3.6v15.8a.8.8 0 0 1-1.3.6L7 16H3a1 1 0 0 1-1-1V9a1 1 0 0 1 1-1Z"/>
+      <g stroke="currentColor" stroke-linecap="round" stroke-width="2" fill="none">
+        <path class="off" d="m17 10 4 4m0-4-4 4"/><path class="on" d="M17 8a6 6 0 0 1 0 8m3-11a10.4 10.4 0 0 1 0 14"/>
+      </g>
+    </svg>
+  </button>
+  <div id="audio-load" role="status">
+    <span aria-hidden="true">
+      <svg viewBox="0 0 24 24" fill="currentColor" focusable="false">
+        <path d="M8 4.8c0-.6.4-1 .96-1.1L20 1.6a1 1 0 0 1 1.2 1v13.2c0 2.5-2.3 4-4.6 4-2.1 0-3.6-1.1-3.6-2.8 0-2.5 3.3-4.2 6-3.5V7.1l-8.8 1.7v9.1c0 2.5-2.3 4-4.6 4C3.5 21.9 2 20.7 2 19c0-2.4 3.3-4.1 6-3.4Z"/>
+      </svg>Loading
+    </span>
+    <progress max="4" value="0" aria-label="音源を読み込み中"></progress>
+  </div>
+  <div id="picks" role="group" aria-label="ギターの演奏">
+    <button id="cut" type="button" aria-label="カッティング" aria-keyshortcuts="C" title="Cキーでカッティング">
+      <svg viewBox="0 0 64 68" fill="currentColor" fill-rule="evenodd" aria-hidden="true">
+        <path d="M32 3C15 3 4 9 4 21c0 12 10 28 21 40 4.5 5 9.5 5 14 0C50 49 60 33 60 21 60 9 49 3 32 3Z
+          M20 20Q22 18 24 20L32 28 40 20Q42 18 44 20T44 24L36 32 44 40Q46 42 44 44T40 44L32 36 24 44Q22 46 20 44T20 40L28 32 20 24Q18 22 20 20Z"/>
+      </svg>
+      <kbd aria-hidden="true">C</kbd>
+    </button>
+    <button id="pick" type="button" aria-label="コードを弾く" aria-keyshortcuts="V" title="Vキーで演奏">
+      <svg viewBox="0 0 64 68" fill="currentColor" fill-rule="evenodd" aria-hidden="true">
+        <path d="M32 3C15 3 4 9 4 21c0 12 10 28 21 40 4.5 5 9.5 5 14 0C50 49 60 33 60 21 60 9 49 3 32 3Z
+         M16 24a2.1 2.1 0 0 1 4.2 0C20.2 33 28 34 30 26a2.1 2.1 0 0 1 4 0c2 8 9.8 7 9.8-2a2.1 2.1 0 0 1 4.2 0c0 12-10.3 16-16 8-5.7 8-16 4-16-8Z"/>
+      </svg>
+      <kbd aria-hidden="true">V</kbd>
+    </button>
+    <button id="single" type="button" aria-label="コードの構成音を1音弾く" aria-keyshortcuts="F" title="Fキーでコードの構成音を1音ずつ弾く">
+      <svg viewBox="0 0 64 68" fill="currentColor" aria-hidden="true">
+        <path d="M31 8c0-2 3-3 4-1 2 5 5 8 11 12 8 6 10 15 5 24-.7 1.5-3 .8-2.8-.7 1-8-4-13-11.2-16.3v22c0 8-8 13-16 13-6 0-11-3.5-11-9 0-8 11-14 21-11Z"/>
+      </svg>
+      <kbd aria-hidden="true">F</kbd>
+    </button>
+  </div>
+  <div id="shade"></div>
+  <div id="stage">
+    <img id="still" alt="" elementtiming="guitarkun-poster" src="still-v02.webp?v=eye2" fetchpriority="high" draggable="false">
+    <canvas aria-hidden="true"></canvas>
+    <button id="play" aria-keyshortcuts="V ArrowUp ArrowLeft ArrowRight ArrowDown" aria-label="タップで伴奏に合わせてコードを弾く、ドラッグで回す、勢いよく放すか矢印キーで投げる、上方向で奥へ、下方向で画面に激突"></button>
+  </div>
+</main>
+<button id="listen" type="button" aria-pressed="false">
+  <svg viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M6 4 Q6 2 8 3L21 11Q23 12 21 13L8 21Q6 22 6 20Z"/><rect x="5" y="5" width="14" height="14" rx="2"/></svg>
+  <span>伴奏を再生</span>
+</button>
+<section id="tone-panel" data-nosnippet role="dialog" aria-labelledby="tone-title" hidden>
+  <header><h2 id="tone-title">ギター</h2>
+    <button id="tone-close" aria-label="音色設定を閉じる"><svg width="19" height="19" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.7"><path d="m3 3 14 14M17 3 3 17"/></svg></button>
+  </header>
+  <div class="tone-row model-row">
+    <label><input id="nam-on" type="checkbox" checked> NAM</label><strong>AZ_CleanOD</strong>
+  </div>
+  <p id="nam-status" role="status"></p>
+  <div id="tone-faders"></div>
+  <div class="tone-row actions">
+    <button id="tone-reset">初期値に戻す</button>
+    <button id="tone-copy">設定をコピー</button>
+    <button id="nam-test"><svg width="13" height="13" viewBox="0 0 14 14" fill="currentColor" aria-hidden="true"><path d="M2 1 13 7 2 13Z"/></svg>試聴</button>
+  </div>
+  <textarea id="tone-text" aria-label="コピー用の設定値" readonly hidden></textarea>
+  <details><summary>衝突音のタイミング</summary><small>接触 / 音源開始 / 出力遅延 / 推定差</small><pre id="impact-check"></pre></details>
+  <details id="credits">
+    <summary>クレジット</summary>
+    <div>EGFxSet (2022) · Hegel Pedroza, Gerardo Meza, Iran R. Roman<br>
+    doi.org/10.5281/zenodo.7044411<br>
+    CC BY 4.0 · creativecommons.org/licenses/by/4.0/<br>
+    フロント＋ミドルの録音を切り出し、音量と音程を調整してFLACに変換。再生時に一部の音を移調しています。</div>
+    <div>3D背景は国土交通省「Project PLATEAU 渋谷区（2025年度）」と東京都「区部点群データ」を加工。配置の照合にPASCO CORPORATIONの渋谷駅周辺3Dデータ（CC BY 4.0）を使用。<br><a href="https://www.geospatial.jp/ckan/dataset/plateau-13113-shibuya-ku-2025" target="_blank" rel="noopener">PLATEAU</a> · <a href="https://www.mlit.go.jp/plateau/site-policy/" target="_blank" rel="noopener">MLIT</a> · <a href="https://www.geospatial.jp/ckan/dataset/tokyopc-23ku-2024" target="_blank" rel="noopener">東京都区部点群</a> · <a href="https://3dcel.com/opendata/" target="_blank" rel="noopener">PASCO</a> · <a href="https://creativecommons.org/licenses/by/4.0/" target="_blank" rel="noopener">CC BY 4.0</a> · <a href="https://maps.gsi.go.jp/" target="_blank" rel="noopener">GSI</a> · <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener">© OpenStreetMap contributors</a></div>
+  </details>
+</section>
+</body>
+</html>
