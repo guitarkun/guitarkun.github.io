@@ -116,7 +116,7 @@
    try{
      const standard=color===white&&wood===originalWood;
      if(standard){
-       link.href=originalFile+'?v=face1';link.download=originalFile;
+       link.href=originalFile+'?v=eye2';link.download=originalFile;
        clearURL();
      }else{
        const next=URL.createObjectURL(finish.exportGLB(color,wood));
@@ -485,7 +485,7 @@
    }catch{
      notice.hidden=false;hint.textContent=en?'Preview unavailable':'プレビューを読み込めません';
      link.download=originalFile;normalLabel();
-     link.href=originalFile+'?v=face1';link.removeAttribute('aria-disabled');
+     link.href=originalFile+'?v=eye2';link.removeAttribute('aria-disabled');
    }
  }
  const saveFinish=connectFinish('studio',()=>({color,wood,muted}),(nextColor,nextWood,silent)=>{
