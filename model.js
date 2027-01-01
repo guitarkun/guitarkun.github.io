@@ -326,13 +326,13 @@ async function readGuitarkun() {
   // Start inflating while the rest of the model is still in flight.
   if(typeof DecompressionStream==='function'){
     try{
-      const response=await fetch('v02-delta.bin',{priority:'high'});
+      const response=await fetch('v02-delta.bin?v=face1',{priority:'high'});
       if(!response.ok)throw Error('Missing preview');
       const inflated=response.body.pipeThrough(new DecompressionStream('gzip'));
       return restoreGLB(await new Response(inflated).arrayBuffer());
     }catch{ /* Use the canonical download if streaming or unpacking fails. */ }
   }
-  const binary=await bytes('Guitarkun_v02.glb');
+  const binary=await bytes('Guitarkun_v02.glb?v=face1');
   const dv=new DataView(binary);
   const jsonLength=dv.getUint32(12,true);
   const asset=JSON.parse(new TextDecoder().decode(new Uint8Array(binary,20,jsonLength)));
