@@ -473,19 +473,24 @@ function attachStreet(ctx,input,output){
 }
 
 // A playing buffer never has to be restarted to follow the model. In the
-// resting state its entire path is BufferSource -> Gain -> destination.
+// resting state the dry path remains BufferSource -> Gain -> destination.
+const echoSeconds=.290;
 function motionRouter(ctx,street){
+  const echoSend=ctx.createGain();
+  echoSend.gain.value=.13;
+  let echoReturn;
   const direct=ctx.destination, moving=new Set();
   let away=false,spinning=false,spinUntil=0,rotor,input,rotorOutput,rotorOut,installed=false;
   let cleanup;
   const cross=.012;
-  function link(source,dest,level=1){
+  function link(source,dest,level=1,tap=null){
     const gains=new Map();
     let current=dest;
     function send(target,value){
       const gate=ctx.createGain();
       gate.gain.value=value;
       source.connect(gate).connect(target);
+      if(tap)gate.connect(tap);
       gains.set(target,gate);
       return gate;
     }
@@ -533,9 +538,20 @@ function motionRouter(ctx,street){
     rotorOut?.change(output(),now);
     for(const wire of moving)wire.change(path(),now);
   }
+  // One shared parallel repeat. Only the guitar gates feed it. The return
+  // follows the current pose without feeding back or delaying the dry signal.
+  function enableEcho(){
+    if(echoReturn)return;
+    const delay=ctx.createDelay(),tone=ctx.createBiquadFilter();
+    delay.delayTime.value=echoSeconds;
+    tone.type='lowpass';tone.frequency.value=4200;
+    echoSend.connect(delay).connect(tone);
+    echoReturn=link(tone,path());
+    moving.add(echoReturn);
+  }
   function plug(source,level){
     if(spinning&&ctx.currentTime>=spinUntil)update();
-    const wire=link(source,path(),level);
+    const wire=link(source,path(),level,echoSend);
     moving.add(wire);
     return {
       stop(t,fade){moving.delete(wire);wire.stop(t,fade)},
@@ -578,11 +594,20 @@ function motionRouter(ctx,street){
     rotor?.reset();
   }
   function reset(){
+    // Drop buffered repeats on mute or page hide, including quick re-enables.
+    if(echoReturn){
+      const tail=echoReturn;
+      echoSend.disconnect();
+      moving.delete(tail);
+      tail.stop(ctx.currentTime,.005);
+      setTimeout(tail.dispose,30);
+      echoReturn=null;
+    }
     clearTimeout(cleanup);
     spinUntil=0;disengage();
     if(spinning||away){spinning=away=false;refresh()}
   }
-  return {plug,distance,turn,update,reset};
+  return {plug,distance,turn,update,reset,enableEcho};
 }
 
 // Adapted from Fret Atlas, Strat neck + middle. EGFxSet © 2022 Hegel Pedroza,
@@ -718,7 +743,7 @@ const pluck=(()=>{
       if(voices.get('clip')===voice)voices.delete('clip');
       wire.dispose();
     };
-    ringingUntil=now+buffer.duration;
+    ringingUntil=now+buffer.duration+echoSeconds;
     hit=time;
   }
   let bandData,decodedBand,bandBus,session,lastStroke=-Infinity,up=false;
@@ -1023,7 +1048,7 @@ const pluck=(()=>{
       for(const n of [source,env,pan,gate])n.disconnect();
     };
     source.start(at,offset);source.stop(end+.002);
-    ringingUntil=Math.max(ringingUntil,end);
+    ringingUntil=Math.max(ringingUntil,end+echoSeconds);
   }
   function status(on){
     active=on;progress();
@@ -1049,6 +1074,7 @@ const pluck=(()=>{
     if(active)master.gain.setTargetAtTime(soundOutput.master,ctx.currentTime,.005);
     await Promise.all([resumed,track(prepareGuitar(preview))]);
     if(token!==generation||!active)return false;
+    motion.enableEcho();
     if(flight?.path?.length)followDepth(flight);
     live=true;
     return true;
